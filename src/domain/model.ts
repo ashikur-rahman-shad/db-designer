@@ -1,4 +1,4 @@
-import type { Column, DesignData, Relationship, TableIndex, TableModel } from "./types";
+import type { Column, DesignData, DummyRow, Relationship, TableIndex, TableModel } from "./types";
 
 export function allColumns(table: TableModel): Column[] {
   return table.items.flatMap((it) => (it.kind === "group" ? it.columns : [it]));
@@ -6,6 +6,142 @@ export function allColumns(table: TableModel): Column[] {
 
 export function findColumn(table: TableModel | undefined, columnId: string): Column | undefined {
   return table ? allColumns(table).find((c) => c.id === columnId) : undefined;
+}
+
+/** Drop dummy-data values of columns that no longer exist. */
+export function pruneDummyValues(table: TableModel): void {
+  const ids = new Set(allColumns(table).map((c) => c.id));
+  for (const r of table.dummyRows ?? []) for (const k of Object.keys(r.values)) if (!ids.has(k)) delete r.values[k];
+}
+
+/** Every transaction number used by the dummy data of the design, ascending. */
+export function transactionNumbers(data: DesignData): number[] {
+  const set = new Set<number>();
+  for (const t of data.tables) for (const r of t.dummyRows ?? []) if (r.txNo !== null) set.add(r.txNo);
+  return [...set].sort((a, b) => a - b);
+}
+
+/** The dummy rows of one transaction across all tables, ordered by sub-transaction number. */
+export function transactionRows(data: DesignData, txNo: number): { table: TableModel; row: DummyRow }[] {
+  const out = data.tables.flatMap((table) => (table.dummyRows ?? []).filter((r) => r.txNo === txNo).map((row) => ({ table, row })));
+  return out.sort((a, b) => (a.row.subTxNo ?? Infinity) - (b.row.subTxNo ?? Infinity));
+}
+
+/** Ids of the tables that hold at least one dummy row of the given transactions (the tables a scenario touches). */
+export function scenarioTableIds(data: DesignData, transactionNos: number[]): Set<string> {
+  const nos = new Set(transactionNos);
+  return new Set(data.tables.filter((t) => (t.dummyRows ?? []).some((r) => r.txNo !== null && nos.has(r.txNo))).map((t) => t.id));
+}
+
+/** The transaction nos of every scenario in a group (sorted, no duplicates). */
+export function scenarioGroupTxNos(data: DesignData, groupId: string): number[] {
+  const nos = (data.scenarios ?? []).filter((s) => s.groupId === groupId).flatMap((s) => s.transactionNos);
+  return [...new Set(nos)].sort((a, b) => a - b);
+}
+
+/** One run of consecutive scenario steps in the same table. */
+export interface ScenarioBlock {
+  table: TableModel;
+  rows: DummyRow[];
+}
+
+/**
+ * The dummy rows of a scenario's transactions in the order they happen (transaction no, then sub-transaction no),
+ * cut into blocks of consecutive rows of the same table: T1 in A, T2 in A, T3 in B, T4 in A gives A (T1, T2), B (T3),
+ * A (T4). A table therefore appears again whenever the story comes back to it. Rows without a sub-transaction no
+ * come last within their transaction.
+ */
+export function scenarioBlocks(data: DesignData, transactionNos: number[]): ScenarioBlock[] {
+  const nos = new Set(transactionNos);
+  const steps = data.tables
+    .flatMap((table) => (table.dummyRows ?? []).filter((r) => r.txNo !== null && nos.has(r.txNo)).map((row) => ({ table, row })))
+    .sort((a, b) => a.row.txNo! - b.row.txNo! || (a.row.subTxNo ?? Infinity) - (b.row.subTxNo ?? Infinity));
+  const blocks: ScenarioBlock[] = [];
+  for (const { table, row } of steps) {
+    const last = blocks.at(-1);
+    if (last && last.table.id === table.id) last.rows.push(row);
+    else blocks.push({ table, rows: [row] });
+  }
+  return blocks;
+}
+
+/**
+ * Ids of dummy rows whose (transaction no, sub-transaction no) pair is used by another row anywhere in the design:
+ * one step of a transaction is one row.
+ */
+/** Step order: transaction no, then sub-transaction no (rows without numbers last). */
+const stepOrder = (a: DummyRow, b: DummyRow) =>
+  (a.txNo ?? Infinity) - (b.txNo ?? Infinity) || (a.subTxNo ?? Infinity) - (b.subTxNo ?? Infinity);
+
+/** Strips SQL quoting from an identifier (`"x"`, `` `x` ``, `[x]`) and a table prefix (`t.x`). */
+const bareIdent = (s: string) => {
+  const last = s.trim().split(".").at(-1)!.trim();
+  return /^(["`[]).*(["`\]])$/.test(last) ? last.slice(1, -1) : last;
+};
+
+/**
+ * Reads a dummy row's `where` as column = value pairs: `id = 100`, `t.code = 'A' AND "kind" = 'X'`.
+ * Returns column id -> value, or null when the condition is empty or anything else (OR, <, IN, ...).
+ */
+export function parseWhere(table: TableModel, where: string): Record<string, string> | null {
+  const text = where.trim().replace(/^where\s+/i, "").replace(/;$/, "").trim();
+  if (!text) return null;
+  const cols = allColumns(table);
+  const out: Record<string, string> = {};
+  for (const part of text.split(/\s+and\s+/i)) {
+    const m = /^\(?\s*([^=<>!\s]+)\s*=\s*('(?:[^']|'')*'|[^\s')]+)\s*\)?$/.exec(part.trim());
+    if (!m) return null;
+    const name = bareIdent(m[1]).toLowerCase();
+    const col = cols.find((c) => c.name.toLowerCase() === name);
+    if (!col) return null;
+    const v = m[2];
+    out[col.id] = v.startsWith("'") ? v.slice(1, -1).replace(/''/g, "'") : v;
+  }
+  return out;
+}
+
+/** Which record(s) an update / delete row targets: its `where`, else the primary-key values it carries. */
+function rowTarget(table: TableModel, row: DummyRow): Record<string, string> | null {
+  const w = parseWhere(table, row.where);
+  if (w) return w;
+  const pk = allColumns(table).filter((c) => c.primaryKey && row.values[c.id] !== undefined);
+  return pk.length ? Object.fromEntries(pk.map((c) => [c.id, row.values[c.id]])) : null;
+}
+
+const matches = (rec: Record<string, string>, target: Record<string, string>) =>
+  Object.entries(target).every(([k, v]) => (rec[k] ?? "").trim() === v.trim());
+
+/**
+ * The state of the record an update / delete row changes, just before it: the table's earlier dummy rows (in step
+ * order) are replayed — creates add records, updates change the records they target, deletes remove them — and the
+ * record this row targets is returned. null for a create row, or when no earlier row created / matches it.
+ */
+export function dummyRowBefore(table: TableModel, row: DummyRow): Record<string, string> | null {
+  if (row.action === "create") return null;
+  const target = rowTarget(table, row);
+  if (!target) return null;
+  const rows = [...(table.dummyRows ?? [])].filter((r) => r.txNo !== null).sort(stepOrder);
+  let records: Record<string, string>[] = [];
+  for (const r of rows) {
+    if (r.id === row.id) break;
+    if (r.action === "create") { records.push({ ...r.values }); continue; }
+    const t = rowTarget(table, r);
+    if (!t) continue;
+    if (r.action === "update") records = records.map((rec) => (matches(rec, t) ? { ...rec, ...r.values } : rec));
+    else records = records.filter((rec) => !matches(rec, t));
+  }
+  const hit = records.filter((rec) => matches(rec, target)).at(-1);
+  return hit ? { ...hit } : null;
+}
+
+export function duplicateTxRowIds(data: DesignData): Set<string> {
+  const seen = new Map<string, string[]>();
+  for (const t of data.tables) for (const r of t.dummyRows ?? []) {
+    if (r.txNo === null || r.subTxNo === null) continue;
+    const k = `${r.txNo}.${r.subTxNo}`;
+    seen.set(k, [...(seen.get(k) ?? []), r.id]);
+  }
+  return new Set([...seen.values()].filter((ids) => ids.length > 1).flat());
 }
 
 /** Primary-key columns of a table in display order. More than one = a composite primary key. */
@@ -30,10 +166,6 @@ export function indexName(table: TableModel, ix: TableIndex): string {
   if (ix.name.trim()) return ix.name.trim();
   const byId = new Map(allColumns(table).map((c) => [c.id, c.name]));
   return `${ix.unique ? "uq" : "idx"}_${table.name}_${ix.columnIds.map((id) => byId.get(id) ?? "col").join("_")}`;
-}
-
-export function isForeignKey(data: DesignData, tableId: string, columnId: string): boolean {
-  return data.relationships.some((r) => r.fromTableId === tableId && r.fromColumnId === columnId);
 }
 
 export function relationshipFor(data: DesignData, tableId: string, columnId: string): Relationship | undefined {

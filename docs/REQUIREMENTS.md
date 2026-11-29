@@ -14,11 +14,9 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 
 ### Home page menu and settings
 - The home page has a top menu with only what applies without an open design: **File** (New design, Import SQL / JSON),
-  **View** (the global view options) and **Settings** (a dialog with the same global view options: diagram view mode, grid,
-  attributes, descriptions, line annotations, cardinality markers, and whether the designer opens with the Properties panel).
-- These are the remembered per-user view options (see *Views*): changes made here apply to every diagram, and changes made in
-  a diagram show up here. Per-diagram settings (line style, mandatory logical columns, default table color) and design-only
-  menus (Data dictionary, Save version, ...) are intentionally not shown on the home page.
+  **View** (the global view options) and **Settings** (the same *Diagram settings* dialog as inside a diagram).
+- Diagram settings are **software-wide** (see *Views*): changes made here apply to every diagram, and changes made in
+  a diagram show up here. Design-only menus (Data dictionary, Save version, ...) are intentionally not shown on the home page.
 
 ### Designs
 - Each design has `name`, `shortDescription`, `longDescription`. Short/long descriptions are exported as comments at the very top of the SQL.
@@ -109,6 +107,61 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   unique columns of that table are offered (a table with a single such column is selected automatically).
 - **Drag & drop** with the grip handle (⋮⋮): reorder columns, drag columns into or out of groups, and reorder groups
   (groups cannot be nested). Up/down arrows remain as a keyboard-friendly alternative.
+- **Collapsible sections** (table view of the panel): *Columns*, each column group, *Indexes* and *Dummy data* collapse
+  with their ▶ chevron; **Collapse all / Expand all** above *Columns* does all of them at once. Collapsing a group here
+  does not collapse it on the diagram (that is the separate ⊟/⊞ button). The state is view-only, shared by all tables,
+  never saved.
+
+### Dummy data
+- Every table can hold sample rows, edited in the table view's **Dummy data** tab (opened with *Edit rows* in the panel).
+- Each row has two extra fields typed by the user: **transaction no** and **sub-transaction no**. A new piece of work gets
+  the next transaction no; the rows of one ACID transaction share the transaction no and number their steps with the
+  sub-transaction no. Nothing is numbered automatically — rows can be entered in any order.
+- Rows missing a number are highlighted amber; a (transaction, sub-transaction) pair used twice in the design is red.
+- Foreign-key cells suggest the values typed in the referenced column's dummy rows. Empty cell = NULL.
+- Every row has an **action** — *create* (insert), *update* or *delete* — and, for update / delete, a **where**
+  condition saying which row (e.g. `id = 100`; empty is flagged amber). An update row holds only the columns it changes
+  (empty cells read "unchanged"); `column = value` terms joined by AND are understood, so the tool can replay the
+  table's earlier rows to know a record's state before an update or delete (without a where, the row's primary key
+  is used).
+- Every row also has an optional **name** and **description**, edited together in one **Step** column (what the
+  row does, shown in the Scenarios panel). Tx no, Sub tx and Step are bookkeeping, not table data: they have their own
+  violet header and tint, and a heavier line separates them from the table's columns (also in the Scenarios panel).
+
+### Scenarios panel (left side)
+- Shown / hidden with the button in the menu bar, its ✕, or **Ctrl/⌘+Shift+B** (remembered like the Properties panel).
+- A scenario has a **unique number**, a name, a description and a set of **transactions** (transaction nos of the
+  dummy data, picked as chips or typed).
+- Scenarios can be put in **scenario groups** (a title and a description; a scenario is in at most one group). The
+  panel shows each group (title, scenario count, collapsible description, ▶ shows / hides its scenarios; groups start collapsed) with its scenarios
+  under it, then the ungrouped ones. The folder button adds a group, ＋ adds a scenario.
+- The panel is **read-only**: it lists each scenario's number and full name (wrapped, never cut), its transaction and
+  row counts, and a **collapsible description** (per scenario or group, or all at once).
+- **Resizable**: drag its right edge (200–640px, remembered in the browser; double-click resets, ←/→ when focused).
+- **Click** a scenario to select it (click again to deselect). The canvas then highlights the tables its
+  transactions write to (green outline) and dims the other tables and the lines not between two of its tables.
+  **Double-click** selects it and unfolds it (there is no separate full-screen scenario view: its steps are shown
+  in the panel).
+- A scenario's ▶ **unfolds it in the panel** into its description and its steps **in the order they happen**
+  — by transaction no, then sub-transaction no — as blocks of one table each: consecutive rows of the same table stay
+  in one block, and when the story moves to another table and later comes back, the first table appears again as a
+  new block (A → B → A). Each block shows the table, its step range (e.g. `T1.1 – T2.3`) and a compact Tx / Sub /
+  Action / Step / column grid, one line per value (an update shows only what it sets; "·" = unchanged).
+  Selecting does not unfold it. *Expand all* opens every group and unfolds every scenario; *Collapse all* closes every group, scenario and description.
+- **Clicking a step** (a row) **or a block's table name** there selects the scenario if needed and focuses that
+  table on the canvas: an amber outline on top of the scenario's green ones, and a **spotlight** (the rest of the
+  canvas darkens behind it). If the table is off-screen, the canvas glides to bring it into view (a smooth 0.4 s pan; instant when *Animations* is off in Settings or the system asks for reduced motion). Clicking the same row
+  or table name again removes the focus; it also goes away when the scenario is deselected.
+- **Double-clicking a step** opens it over the Scenarios panel as **column → value pairs** (✕ or Esc closes):
+  table, step, action, name / description and where. NULL values are hidden unless *Show NULL values* is ticked.
+  An **update** shows **Before** (the record's replayed state) and **After** side by side, changed columns
+  highlighted, and *Changes only* narrows the list to them; a **create** shows only its values; a **delete** shows
+  the record it removes.
+- Clicking a **group** selects it: the canvas highlights the tables of all its scenarios.
+- Scenarios are **edited in the Properties panel**: a selected scenario shows there (number, name, description,
+  group — or *New group…* —, transactions, delete), and so does a selected group (title, description, its
+  scenarios as chips, delete — which keeps the scenarios, ungrouped). With nothing selected, the Properties panel
+  lists the scenarios and has *+ Scenario* and *+ Group*.
 
 ### Views
 - **View toggle button** in the top bar (editor and home page): one button whose label shows the active view — **Full view** or
@@ -119,21 +172,24 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   exist — no group rows, columns in their order, collapse state ignored. (The table view still shows groups.)
 - **View menu**: *Full view* (all columns) or *Logical view* (columns with `logicalErd = true`, plus every column that has a
   **mandatory logical property**).
-- **Settings → Mandatory logical column properties** (per design): any of PK, FK, NN, UQ, AI. Default **PK + FK**. A column with a
+- **Settings → Mandatory logical column properties** (software-wide, like every diagram setting): any of PK, FK, NN, UQ, AI. Default **PK + FK**. A column with a
   checked property is always shown in the logical view, even if its own *Logical* flag is off. Unchecking everything = only flagged columns.
 - **SQL import:** a column is logical only when the SQL says `-- @column.logical: true`; if the tag is missing it is *not* logical.
-- **View options are remembered per user, in the database** (`app_settings`), and apply to **every** diagram, new ones included:
-  view mode, grid, line annotations, cardinality markers, attributes, descriptions and whether the Properties panel is open.
-  (Rendering settings such as corner radius and line color remain per design.) Changing a view option is not an edit: it does not
-  mark the design as modified.
+- **All diagram settings are software-wide, stored in the database** (`app_settings`), and apply to **every** diagram, new ones
+  included: view mode, grid, line annotations, cardinality markers, attributes, descriptions, hide groups, panels, undo history,
+  and the rendering settings (corner radius, line width / color, stub length, label direction, default table color, mandatory
+  logical properties). Changing one — on the home page or inside a diagram — is not an edit: it does not mark the design as
+  modified, and it is never stored in any design (database row, version or JSON file).
 - **Column groups start collapsed whenever a diagram is opened.** Collapsing / unfolding afterwards (chevron, Properties panel,
   *Collapse all groups* / *Unfold all groups* in the View menu) is a session-only view state: it is not saved and not an edit.
 - Toggles: grid, line annotations, cardinality markers, **column attributes** (not null, unique, identity, enum, default —
   shown after the data type) and **descriptions** (table, group and column descriptions, shown under the name).
 
 ### Settings (modal)
-Corner radius, line width, line color, stub length, show grid / markers / labels, default table color. Stored per design.
-**Undo history** (number of steps, 0 = off, default 50, max 500) is a per-user preference stored with the view options.
+Corner radius, line width, line color, stub length, label direction, default table color, show grid / markers / labels /
+attributes / descriptions, hide groups, panels, **animations** (on by default: smooth canvas glides; off = instant),
+mandatory logical properties and **undo history** (number of steps, 0 = off,
+default 50, max 500). All software-wide (same dialog on the home page and in a diagram), never per design.
 
 ### Keys, indexes and undo
 - **Primary key:** flag any number of columns as `PK`; more than one is a **composite primary key**. On the diagram the members are labelled `PK1`, `PK2`, … in column order.
@@ -187,7 +243,7 @@ Corner radius, line width, line color, stub length, show grid / markers / labels
   `CREATE [UNIQUE] INDEX` and `ALTER TABLE … FOREIGN KEY`. The dialog has a **database** selector — ANSI SQL, Oracle, PostgreSQL,
   MySQL (quoting, identity / auto-increment syntax, type names, Oracle FK limits) — and checkboxes for what to include: indexes,
   foreign keys, enum values (real SQL: MySQL `ENUM`, otherwise `CHECK … IN`), design name & description, table descriptions,
-  column descriptions (on the column's line), table descriptions (after the table line), table colors, column / table groups (a table group is a header followed by its tables, groupless tables last), logical-view flags, relationship annotations, and optionally real
+  column descriptions (on the column's line), table descriptions (after the table line), table colors, column groups and table groups (two separate options; a table group is a header followed by its tables, groupless tables last), logical-view flags, relationship annotations, and optionally real
   database comments (`COMMENT ON …` / MySQL `COMMENT`). Design information is written as readable comments (see
   `SQL_COMMENT_PROTOCOL.md`); with all of it off the script is plain SQL without comments. On first open indexes, foreign
   keys, enum values, table / column descriptions, groups and relationship annotations are on; the **default / all / none**
@@ -195,7 +251,8 @@ Corner radius, line width, line color, stub length, show grid / markers / labels
 - **Import SQL** – parses `CREATE TABLE` / `ALTER TABLE ADD FOREIGN KEY` / `COMMENT ON`. If the SQL contains the designer's
   comment tags, groups/descriptions/colors are restored; plain SQL also works. Tables are auto-laid out.
 - **Export / import JSON** – full fidelity: table positions and sizes, groups, relationships including annotation, `bend`,
-  and the computed route (side + corner points), plus settings.
+  and the computed route (side + corner points). Diagram settings are **not** included (they are application-wide); a
+  `settings` block in an older file is ignored.
 
 ## Non-functional
 - Atomic design component structure, `src/app` as the Next.js app dir.

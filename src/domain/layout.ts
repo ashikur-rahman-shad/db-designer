@@ -1,4 +1,4 @@
-import { GRID, snap } from "./factory";
+import { DEFAULT_SETTINGS, GRID, snap } from "./factory";
 import { indexName, isUniqueColumn } from "./model";
 import { textWidth, wrapText } from "./textMetrics";
 import type { Column, DesignData, DesignSettings, TableModel } from "./types";
@@ -120,10 +120,13 @@ function packPills(values: string[], maxW: number): string[][] {
   return lines;
 }
 
-/** `layoutTable` for a table of a design: settings and foreign keys are taken from `data`. */
-export function tableLayout(data: DesignData, table: TableModel, extra: Partial<LayoutOptions> = {}): TableLayout {
+/**
+ * `layoutTable` for a table of a design: foreign keys are taken from `data`, the (application-wide) settings
+ * from `settings` (defaults when omitted), and `extra` overrides both.
+ */
+export function tableLayout(data: DesignData, table: TableModel, extra: Partial<LayoutOptions> = {}, settings: DesignSettings = DEFAULT_SETTINGS): TableLayout {
   const fkColumnIds = data.relationships.filter((r) => r.fromTableId === table.id).map((r) => r.fromColumnId);
-  return layoutTable(table, { ...data.settings, fkColumnIds, ...extra });
+  return layoutTable(table, { ...settings, fkColumnIds, ...extra });
 }
 
 /**

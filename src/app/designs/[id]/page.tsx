@@ -1,3 +1,4 @@
+import { DEFAULT_VIEW_OPTIONS } from "@/domain/viewOptions";
 import { notFound } from "next/navigation";
 import { EditorTemplate } from "@/components/templates/EditorTemplate";
 import type { Design } from "@/domain/types";
@@ -18,7 +19,7 @@ export default async function EditorPage({ params, searchParams }: Props) {
   const design = designRepository.get(id);
   if (!design) notFound();
   const versionInfo = versionRepository.info(id);
-  const viewOptions = settingsRepository.getViewOptions();
+  const viewOptions = settingsRepository.getViewOptions() ?? DEFAULT_VIEW_OPTIONS;
 
   // /designs/:id?version=N opens that saved version, read-only.
   if (version !== undefined) {

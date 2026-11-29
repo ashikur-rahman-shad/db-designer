@@ -3,11 +3,12 @@
  * embedded fonts), so editors such as Lucidchart can import it. It is drawn from the design data with the same layout
  * and routing code the canvas uses, so it looks like the canvas without depending on the DOM.
  */
+import { DEFAULT_SETTINGS } from "@/domain/factory";
 import { HEADER_H, LINE_H, type LayoutRow, type TableLayout } from "@/domain/layout";
 import { allColumns, findColumn, isUniqueColumn } from "@/domain/model";
 import { labelShape, labelSize, roundedPath, routeRelationship, tableBoxes, type Route, type Side } from "@/domain/routing";
 import { textWidth } from "@/domain/textMetrics";
-import type { DesignData, Point, TableModel } from "@/domain/types";
+import type { DesignData, DesignSettings, Point, TableModel } from "@/domain/types";
 
 const SANS = "Arial,Helvetica,sans-serif";
 const MONO = "Courier New,monospace";
@@ -124,17 +125,16 @@ const crow = (p: Point, side: Side) => { const d = side === "right" ? 1 : -1; re
 const bar = (p: Point, side: Side) => { const d = side === "right" ? 1 : -1; return `M${n(p.x + d * 8)} ${n(p.y - 6)}L${n(p.x + d * 8)} ${n(p.y + 6)}`; };
 
 /** Returns the SVG text, or null when the design has no tables. */
-export function buildSvg(data: DesignData, pad = 48): string | null {
+export function buildSvg(data: DesignData, settings: DesignSettings = DEFAULT_SETTINGS, pad = 48): string | null {
   if (!data.tables.length) return null;
-  const { settings } = data;
-  const boxes = tableBoxes(data);
+  const boxes = tableBoxes(data, "", settings);
   let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
   const grow = (x: number, y: number, w = 0, h = 0) => { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x + w); y2 = Math.max(y2, y + h); };
   for (const b of boxes.values()) grow(b.x, b.y, b.w, b.h);
 
   let lineSvg = "", labelSvg = "";
   for (const rel of data.relationships) {
-    const route: Route | null = routeRelationship(rel, data, boxes);
+    const route: Route | null = routeRelationship(rel, data, boxes, settings);
     if (!route) continue;
     route.points.forEach((p) => grow(p.x, p.y));
     const from = data.tables.find((t) => t.id === rel.fromTableId);

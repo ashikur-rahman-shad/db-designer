@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, newColumn, newTable } from "@/domain/factory";
+import { newColumn, newTable } from "@/domain/factory";
 import { useEditor } from "@/store/editorStore";
 import { hasUnsavedChanges, resetAutosaveForTests, saveNow, scheduleSave } from "./designApi";
 
@@ -30,7 +30,7 @@ beforeEach(() => {
   resetAutosaveForTests();
   useEditor.getState().load({
     id: "d1", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "",
-    data: { tableGroups: [], tables: [newTable({ name: "start", items: [newColumn({ name: "id" })] })], relationships: [], settings: { ...DEFAULT_SETTINGS } },
+    data: { tableGroups: [], tables: [newTable({ name: "start", items: [newColumn({ name: "id" })] })], relationships: [], scenarios: [], scenarioGroups: [] },
   }, undefined, null);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -144,7 +144,7 @@ describe("autosave", () => {
     await vi.advanceTimersByTimeAsync(300);
     useEditor.getState().load({
       id: "d2", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "",
-      data: { tableGroups: [], tables: [newTable({ name: "other" })], relationships: [], settings: { ...DEFAULT_SETTINGS } },
+      data: { tableGroups: [], tables: [newTable({ name: "other" })], relationships: [], scenarios: [], scenarioGroups: [] },
     }, undefined, null);
     expect(hasUnsavedChanges()).toBe(false);
     calls[0].resolve(); await flush();

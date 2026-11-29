@@ -9,7 +9,7 @@ function setup(ax: number, ay: number, bx: number, by: number, bend = 0) {
   const parent = newTable({ x: bx, y: by, items: [pk] });
   const child = newTable({ x: ax, y: ay, items: [newColumn({ name: "id" }), fk] });
   const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id, bend });
-  const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], settings: { ...DEFAULT_SETTINGS } };
+  const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], scenarios: [], scenarioGroups: [] };
   return { data, rel };
 }
 
@@ -202,9 +202,9 @@ describe("label position on the line", () => {
   it("flips a C shaped line when the run is dragged past the centre, and the run follows the cursor", () => {
     const { data, rel } = setup(0, 0, 60, 300);
     const boxes = tableBoxes(data);
-    const far = loopDrag(rel, data, boxes, 1000)!;
+    const far = loopDrag(rel, boxes, 1000)!;
     expect(far.loopSide).toBe("right");
-    const flipped = loopDrag(rel, data, boxes, -50)!;
+    const flipped = loopDrag(rel, boxes, -50)!;
     expect(flipped.loopSide).toBe("left");
     const route = routeRelationship({ ...rel, ...flipped }, data)!;
     expect(route.mid.a.x).toBe(-50);
@@ -260,12 +260,12 @@ describe("label position on the line", () => {
     }
   });
 
-  it("takes the label direction from the design setting unless the relationship overrides it", () => {
+  it("takes the label direction from the settings unless the relationship overrides it", () => {
     const { data, rel } = setup(0, 0, 600, 0);
     const base = routeRelationship(rel, data)!.labelDir;
-    const flippedDesign = { ...data, settings: { ...data.settings, labelDirection: "child-to-parent" as const } };
-    const f = routeRelationship(rel, flippedDesign)!.labelDir;
+    const flipped = { ...DEFAULT_SETTINGS, labelDirection: "child-to-parent" as const };
+    const f = routeRelationship(rel, data, undefined, flipped)!.labelDir;
     expect(f).toEqual({ x: -base.x || 0, y: -base.y || 0 });
-    expect(routeRelationship({ ...rel, labelDirection: "parent-to-child" }, flippedDesign)!.labelDir).toEqual(base);
+    expect(routeRelationship({ ...rel, labelDirection: "parent-to-child" }, data, undefined, flipped)!.labelDir).toEqual(base);
   });
 });

@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { allColumns, indexName } from "@/domain/model";
 import type { TableModel } from "@/domain/types";
 import { useEditor } from "@/store/editorStore";
@@ -7,16 +8,23 @@ import { Checkbox } from "../atoms/Checkbox";
 import { Chip } from "../atoms/Chip";
 import { IconButton } from "../atoms/IconButton";
 import { TextInput } from "../atoms/TextInput";
+import { SectionHeader } from "../molecules/SectionHeader";
 
 /** Secondary / unique indexes of a table (the primary key is set with each column's PK flag). */
-export function Indexes({ table, onlyColumnIds, canAdd = true, newIndexColumnIds }: {
+export function Indexes({ table, onlyColumnIds, canAdd = true, newIndexColumnIds, open: openProp, onToggle }: {
   table: TableModel;
   /** Show only the indexes that mention at least one of these columns (column / group views). */
   onlyColumnIds?: string[];
   canAdd?: boolean;
   /** Columns a new index starts with (so it stays visible in a filtered view). */
   newIndexColumnIds?: string[];
+  /** Controlled collapse state (default: local, starts open). */
+  open?: boolean;
+  onToggle?: () => void;
 }) {
+  const [openLocal, setOpenLocal] = useState(true);
+  const open = openProp ?? openLocal;
+  const toggle = onToggle ?? (() => setOpenLocal((o) => !o));
   const st = useEditor.getState();
   const cols = allColumns(table);
   const filter = onlyColumnIds ? new Set(onlyColumnIds) : null;
@@ -24,18 +32,18 @@ export function Indexes({ table, onlyColumnIds, canAdd = true, newIndexColumnIds
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Indexes</h3>
-        {canAdd && (
-          <Button size="sm" className="ml-auto" disabled={cols.length === 0} onClick={() => st.addIndex(table.id, { columnIds: newIndexColumnIds ?? (cols.length > 1 ? [] : [cols[0].id]) })}>+ Index</Button>
+      <SectionHeader
+        title="Indexes" open={open} onToggle={toggle} count={shown.length}
+        actions={canAdd && (
+          <Button size="sm" disabled={cols.length === 0} onClick={() => { st.addIndex(table.id, { columnIds: newIndexColumnIds ?? (cols.length > 1 ? [] : [cols[0].id]) }); if (!open) toggle(); }}>+ Index</Button>
         )}
-      </div>
-      {shown.length === 0 && (
+      />
+      {open && shown.length === 0 && (
         <p className="text-sm italic text-slate-400">
           {filter ? "No index mentions this column." : "No indexes. A unique index makes the combination of its columns unique."}
         </p>
       )}
-      {shown.map((ix) => {
+      {open && shown.map((ix) => {
         const toggle = (id: string) =>
           st.updateIndex(table.id, ix.id, { columnIds: ix.columnIds.includes(id) ? ix.columnIds.filter((x) => x !== id) : [...ix.columnIds, id] });
         return (

@@ -18,6 +18,9 @@ function loadOptions(): SqlExportOptions {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<SqlExportOptions> | null;
     if (!raw || typeof raw !== "object") return DEFAULT_EXPORT_OPTIONS;
     const out = { ...DEFAULT_EXPORT_OPTIONS };
+    // Choices saved before "groups" was split into column / table groups apply to both.
+    const legacy = (raw as { groups?: unknown }).groups;
+    if (typeof legacy === "boolean") { out.columnGroups = legacy; out.tableGroups = legacy; }
     for (const k of Object.keys(out) as (keyof SqlExportOptions)[]) {
       if (k === "dialect") { if (SQL_DIALECTS.some((d) => d.value === raw.dialect)) out.dialect = raw.dialect as SqlDialect; }
       else if (typeof raw[k] === "boolean") (out as Record<string, unknown>)[k] = raw[k];
@@ -37,7 +40,8 @@ const DESIGN: { key: BoolKey; label: string; hint?: string }[] = [
   { key: "tableDescriptions", label: "Table descriptions" },
   { key: "columnDescriptions", label: "Column descriptions" },
   { key: "colors", label: "Table colors" },
-  { key: "groups", label: "Column groups & table groups" },
+  { key: "columnGroups", label: "Column groups" },
+  { key: "tableGroups", label: "Table groups" },
   { key: "logicalFlags", label: "Logical-view flags" },
   { key: "relationshipLabels", label: "Relationship annotations" },
 ];

@@ -7,26 +7,24 @@ import { saveViewOptions } from "@/lib/viewOptionsApi";
 import { useEditor } from "@/store/editorStore";
 import { Canvas } from "../organisms/Canvas";
 import { MenuBar } from "../organisms/MenuBar";
+import { ScenarioPanel } from "../organisms/ScenarioPanel";
 import { SidePanel } from "../organisms/SidePanel";
 import { TableDetailPanel } from "../organisms/TableDetailPanel";
 
-const SAVE_DELAY = 700;
-
 const currentViewOptions = (): ViewOptions => {
   const s = useEditor.getState();
-  return normalizeViewOptions({ ...s.data.settings, panelOpen: s.panelOpen, undoLimit: s.undoLimit });
+  return normalizeViewOptions({ ...s.settings, panelOpen: s.panelOpen, scenarioPanelOpen: s.scenarioPanelOpen, undoLimit: s.undoLimit });
 };
 
 export function EditorTemplate({
   design, versionInfo, viewing, viewOptions,
-}: { design: Design; versionInfo: VersionInfo; viewing?: ViewingVersion; viewOptions: ViewOptions | null }) {
+}: { design: Design; versionInfo: VersionInfo; viewing?: ViewingVersion; viewOptions: ViewOptions }) {
   // Hydrate the (global) store before the first paint. Children only render once it holds this
   // design, so they never see stale data, and nothing is written to the store during render.
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
-    // Remembered view options win; the very first time (none stored yet) seed them from this design.
-    useEditor.getState().load(design, versionInfo, viewing, viewOptions ?? normalizeViewOptions({ ...design.data.settings, panelOpen: true }));
-    if (!viewOptions) void saveViewOptions(currentViewOptions());
+    // The application-wide diagram settings (never taken from the design).
+    useEditor.getState().load(design, versionInfo, viewing, viewOptions);
     // Restore this diagram's pan / zoom (kept per diagram in this browser), so a reload never moves the view.
     try {
       const v = JSON.parse(localStorage.getItem(`dbd.view.${design.id}`) ?? "null");
@@ -59,7 +57,7 @@ export function EditorTemplate({
     return () => { unsub(); if (t !== undefined) { clearTimeout(t); write(); } };
   }, []);
 
-  // View options (grid, view mode, panel, ...) are remembered for the user in the database, for every diagram.
+  // Diagram settings (grid, view mode, line style, panels, ...) are application-wide, saved in the database for every diagram.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
@@ -69,18 +67,21 @@ export function EditorTemplate({
       void saveViewOptions(currentViewOptions());
     };
     const unsub = useEditor.subscribe((s, prev) => {
-      const now = normalizeViewOptions({ ...s.data.settings, panelOpen: s.panelOpen, undoLimit: s.undoLimit });
-      const before = normalizeViewOptions({ ...prev.data.settings, panelOpen: prev.panelOpen, undoLimit: prev.undoLimit });
+      if (s.settings === prev.settings && s.panelOpen === prev.panelOpen && s.scenarioPanelOpen === prev.scenarioPanelOpen && s.undoLimit === prev.undoLimit) return;
+      const now = currentViewOptions();
+      const before = normalizeViewOptions({ ...prev.settings, panelOpen: prev.panelOpen, scenarioPanelOpen: prev.scenarioPanelOpen, undoLimit: prev.undoLimit });
       if (sameViewOptions(now, before)) return;
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(flush, 250);
     });
     // Ctrl/Cmd+B toggles the Properties panel (like VS Code's sidebar).
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "b") {
         e.preventDefault();
         const s = useEditor.getState();
-        s.setPanelOpen(!s.panelOpen);
+        // Ctrl/Cmd+Shift+B toggles the Scenarios panel on the left.
+        if (e.shiftKey) s.setScenarioPanelOpen(!s.scenarioPanelOpen);
+        else s.setPanelOpen(!s.panelOpen);
       }
     };
     // Ctrl/Cmd+Z = undo, Ctrl/Cmd+Shift+Z or Ctrl+Y = redo (text fields and dialogs keep their own undo).
@@ -128,6 +129,7 @@ export function EditorTemplate({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
+        <ScenarioPanel />
         {/* The table view covers the canvas only: the header above and the Properties panel beside it stay usable. */}
         <div className="relative flex min-w-0 flex-1">
           <Canvas />

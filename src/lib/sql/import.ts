@@ -114,9 +114,6 @@ export function parseSql(sql: string): ImportResult {
   let i = 0;
   const peek = (o = 0) => toks[i + o];
 
-  /** Raw source text covered by tokens [from, to). */
-  const raw = (from: number, to: number) => (to > from ? sql.slice(toks[from].start, toks[to - 1].end) : "");
-
   /** Index just past the balanced group starting at `open` (a "(" token). */
   const skipGroup = (open: number): number => {
     let depth = 0;
@@ -597,7 +594,7 @@ export function parseSql(sql: string): ImportResult {
     });
   }
 
-  const data: DesignData = { tableGroups, tables, relationships, settings: { ...DEFAULT_SETTINGS } };
+  const data: DesignData = { tableGroups, tables, relationships, scenarios: [], scenarioGroups: [] };
   autoLayout(data);
   if (tables.length === 0) warnings.push("No CREATE TABLE statements were found.");
   return { meta, data, warnings };

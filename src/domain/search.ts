@@ -1,5 +1,5 @@
 import { tableLayout, type LayoutOptions, type TableLayout } from "./layout";
-import type { Column, ColumnGroup, DesignData, TableModel } from "./types";
+import type { Column, ColumnGroup, DesignData, DesignSettings, TableModel } from "./types";
 
 /** The text to look for: trimmed and lower-cased ("" = no search). */
 export const normalizeQuery = (s: string) => s.trim().toLowerCase();
@@ -23,7 +23,7 @@ export function tableMatches(t: TableModel, q: string): boolean {
  * Layout changes that reveal a table's matches on the canvas: a match that the logical view / "hide groups" leaves out
  * is shown anyway (other hidden columns stay hidden), and collapsed groups that contain a matching column are opened.
  */
-function revealOptions(data: DesignData, table: TableModel, q: string): Partial<LayoutOptions> | null {
+function revealOptions(table: TableModel, q: string): Partial<LayoutOptions> | null {
   const colIds = new Set<string>();
   const groupIds = new Set<string>();
   const openGroups = new Set<string>();
@@ -38,7 +38,7 @@ function revealOptions(data: DesignData, table: TableModel, q: string): Partial<
 }
 
 /** `tableLayout`, with the matches of the search `q` (already normalized) revealed. */
-export function searchedLayout(data: DesignData, table: TableModel, q: string): TableLayout {
-  const extra = q ? revealOptions(data, table, q) : null;
-  return tableLayout(data, table, extra ?? {});
+export function searchedLayout(data: DesignData, table: TableModel, q: string, settings?: DesignSettings): TableLayout {
+  const extra = q ? revealOptions(table, q) : null;
+  return tableLayout(data, table, extra ?? {}, settings);
 }

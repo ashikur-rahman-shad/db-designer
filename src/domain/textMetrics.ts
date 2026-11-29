@@ -19,7 +19,14 @@ export function textWidth(text: string, size: number, opts: { mono?: boolean; bo
   return Math.ceil(em * size * (opts.bold ? 1.14 : 1.1));
 }
 
-/** Greedy word wrap honoring explicit newlines; very long words are broken by character. */
+/** Characters a too-long word may be broken after (identifiers, paths, URLs, qualified names). */
+const BREAK_AFTER = new Set("_-./\\:,;|+=&?#@)]}>".split(""));
+
+/**
+ * Greedy word wrap honoring explicit newlines. A word too long for a line is broken after its last separator
+ * character that fits (`_ - . / :` ...), so `uq_owner_customer_id` splits as `uq_owner_` / `customer_id`;
+ * only a run without such a character is broken by character.
+ */
 export function wrapText(text: string, maxWidth: number, size: number, opts: { mono?: boolean } = {}): string[] {
   const w = (s: string) => textWidth(s, size, opts);
   const out: string[] = [];
@@ -30,6 +37,8 @@ export function wrapText(text: string, maxWidth: number, size: number, opts: { m
       while (w(rest) > maxWidth && rest.length > 1) {
         let n = 1;
         while (n < rest.length - 1 && w(rest.slice(0, n + 1)) <= maxWidth) n++;
+        // Prefer the last separator within what fits (not the very first character, which would leave it alone).
+        for (let k = n - 1; k > 0; k--) if (BREAK_AFTER.has(rest[k])) { n = k + 1; break; }
         if (line) { out.push(line); line = ""; }
         out.push(rest.slice(0, n));
         rest = rest.slice(n);

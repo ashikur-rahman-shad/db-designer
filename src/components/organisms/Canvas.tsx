@@ -15,7 +15,7 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export function Canvas() {
   const ref = useRef<HTMLDivElement>(null);
   const tables = useEditor((s) => s.data.tables);
-  const showGrid = useEditor((s) => s.data.settings.showGrid);
+  const showGrid = useEditor((s) => s.settings.showGrid);
   const view = useEditor((s) => s.view);
   const viewing = useEditor((s) => s.viewing);
   const { setView, select, selectTables, addTable } = useEditor.getState();
@@ -90,10 +90,10 @@ export function Canvas() {
       if (!moved && Math.abs(cx - sx) + Math.abs(cy - sy) < 4) return;
       moved = true;
       setMarquee({ x1: sx, y1: sy, x2: cx, y2: cy });
-      const { view: v, data } = useEditor.getState();
+      const { view: v, data, settings } = useEditor.getState();
       const x1 = (Math.min(sx, cx) - v.x) / v.zoom, x2 = (Math.max(sx, cx) - v.x) / v.zoom;
       const y1 = (Math.min(sy, cy) - v.y) / v.zoom, y2 = (Math.max(sy, cy) - v.y) / v.zoom;
-      const hit = [...tableBoxes(data, normalizeQuery(useEditor.getState().search))].filter(([, b]) => b.x < x2 && b.x + b.w > x1 && b.y < y2 && b.y + b.h > y1).map(([id]) => id);
+      const hit = [...tableBoxes(data, normalizeQuery(useEditor.getState().search), settings)].filter(([, b]) => b.x < x2 && b.x + b.w > x1 && b.y < y2 && b.y + b.h > y1).map(([id]) => id);
       selectTables([...base, ...hit]); // live: tables light up while dragging
     };
     const up = () => {
@@ -118,11 +118,11 @@ export function Canvas() {
 
   const fit = () => {
     const el = ref.current!;
-    const { data } = useEditor.getState();
+    const { data, settings } = useEditor.getState();
     if (!data.tables.length) return setView({ x: 40, y: 40, zoom: 1 });
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     for (const t of data.tables) {
-      const l = tableLayout(data, t);
+      const l = tableLayout(data, t, {}, settings);
       x1 = Math.min(x1, t.x); y1 = Math.min(y1, t.y);
       x2 = Math.max(x2, t.x + l.width); y2 = Math.max(y2, t.y + l.height);
     }
@@ -150,7 +150,7 @@ export function Canvas() {
     : {};
 
   return (
-    <div ref={ref} onPointerDown={onBgDown} className={`relative flex-1 touch-none overflow-hidden bg-slate-50 ${spaceDown ? "cursor-grab" : ""}`} style={gridStyle}>
+    <div ref={ref} data-canvas="" onPointerDown={onBgDown} className={`relative flex-1 touch-none overflow-hidden bg-slate-50 ${spaceDown ? "cursor-grab" : ""}`} style={gridStyle}>
       <div className="absolute left-0 top-0" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, transformOrigin: "0 0" }}>
         <RelationshipLayer toWorld={toWorld} />
         {tables.map((t) => <TableNode key={t.id} table={t} />)}

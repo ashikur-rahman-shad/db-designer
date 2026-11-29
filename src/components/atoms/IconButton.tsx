@@ -1,8 +1,8 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 
 export function IconButton({
   active, className = "", ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
+}: ComponentProps<"button"> & { active?: boolean }) {
   return (
     <button
       type="button"

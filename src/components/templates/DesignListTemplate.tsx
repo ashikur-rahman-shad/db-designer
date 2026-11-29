@@ -1,8 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { DesignMeta, DesignSummary } from "@/domain/types";
-import type { ViewOptions } from "@/domain/viewOptions";
+import { normalizeViewOptions, type ViewOptions } from "@/domain/viewOptions";
 import { saveViewOptions } from "@/lib/viewOptionsApi";
 import { Button } from "../atoms/Button";
 import { DesignCard } from "../molecules/DesignCard";
@@ -23,12 +23,14 @@ export function DesignListTemplate({ initial, viewOptions: initialView }: { init
   const [form, setForm] = useState<DesignMeta>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [viewOptions, setViewOptions] = useState(initialView);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  /** View options are remembered per user and apply to every diagram when it opens. */
+  /** Diagram settings are software-wide and apply to every diagram. Saves are debounced (sliders fire per step). */
   const changeView = (patch: Partial<ViewOptions>) => {
-    const next = { ...viewOptions, ...patch };
+    const next = normalizeViewOptions(patch, viewOptions);
     setViewOptions(next);
-    void saveViewOptions(next);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void saveViewOptions(next), 250);
   };
 
   const refresh = async () => setDesigns(await (await fetch("/api/designs")).json());
@@ -116,10 +118,10 @@ export function DesignListTemplate({ initial, viewOptions: initialView }: { init
       )}
 
       {dialog?.kind === "settings" && (
-        <Modal title="Settings" onClose={() => setDialog(null)} footer={<Button variant="primary" onClick={() => setDialog(null)}>Done</Button>}>
+        <Modal title="Diagram settings" onClose={() => setDialog(null)} footer={<Button variant="primary" onClick={() => setDialog(null)}>Done</Button>}>
           <p className="mb-4 text-sm text-slate-600">
-            View options are remembered and applied to <b>every diagram</b> when it opens. Settings that belong to one diagram
-            (line style, mandatory logical columns, …) are in that diagram&apos;s own Settings menu.
+            Diagram settings are saved in the application and apply to <b>every diagram</b>. Changing them inside a diagram
+            changes them here too.
           </p>
           <ViewOptionsFields value={viewOptions} onChange={changeView} />
         </Modal>

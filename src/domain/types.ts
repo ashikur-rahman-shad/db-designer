@@ -73,6 +73,60 @@ export interface TableModel {
   items: TableItem[];
   /** Secondary indexes / composite unique constraints. (The primary key is the set of columns flagged `primaryKey`.) */
   indexes: TableIndex[];
+  /** Hand-written sample rows (in entry order). */
+  dummyRows: DummyRow[];
+}
+
+/**
+ * One row of dummy (sample) data. The transaction numbers are typed by the user, because only they know the intended
+ * order: every new piece of work gets the next transaction number; rows written together in one ACID transaction share
+ * the transaction number and are told apart (and ordered) by the sub-transaction number.
+ */
+export interface DummyRow {
+  id: string;
+  /** null = not entered yet. */
+  txNo: number | null;
+  subTxNo: number | null;
+  /** Short name of the step, e.g. "Open savings account" ("" = none). */
+  name: string;
+  /** What this row stands for / why it is written ("" = none). */
+  description: string;
+  /** What the step does to the table: insert a row (create), change one (update) or remove one (delete). */
+  action: DummyAction;
+  /**
+   * For update / delete: which row(s) it changes, as an SQL condition without WHERE, e.g. `id = 100`
+   * ("" = none; ignored for create). `col = value` terms joined by AND are understood (used to find the row's earlier state).
+   */
+  where: string;
+  /**
+   * Value per column id, as typed. Missing / "" = NULL for create; for update, the new values of the columns it sets
+   * (missing = unchanged); for delete, optional.
+   */
+  values: Record<string, string>;
+}
+
+export type DummyAction = "create" | "update" | "delete";
+export const DUMMY_ACTIONS: readonly DummyAction[] = ["create", "update", "delete"];
+
+/** A named story made of transactions (by transaction number of the dummy data). */
+export interface Scenario {
+  id: string;
+  /** Unique among the scenarios of a design. */
+  number: number;
+  name: string;
+  description: string;
+  /** Transaction numbers in the scenario (kept sorted, no duplicates). */
+  transactionNos: number[];
+  /** The scenario group it belongs to (a scenario is in at most one group). */
+  groupId: string | null;
+}
+
+/** A titled set of scenarios (e.g. "Onboarding"); its scenarios point to it with `groupId`. */
+export interface ScenarioGroup {
+  id: string;
+  /** The group's title. */
+  name: string;
+  description: string;
 }
 
 export interface LabelPlacement {
@@ -123,6 +177,10 @@ export const LOGICAL_PROPS: { key: LogicalProp; label: string; title: string }[]
   { key: "ai", label: "AI", title: "Identity / auto increment" },
 ];
 
+/**
+ * The diagram settings. They are application-wide (one set for the whole app, stored in `app_settings`),
+ * never part of a design: `DesignData` and the JSON protocol do not carry them.
+ */
 export interface DesignSettings {
   /**
    * Columns with any of these properties are shown in the logical view even when their own
@@ -150,13 +208,16 @@ export interface DesignSettings {
   /** Show columns as if column groups did not exist (flat list, collapse state ignored). */
   hideGroups: boolean;
   defaultTableColor: string;
+  /** Animate view changes (e.g. the canvas gliding to a table brought into view) instead of jumping. */
+  animations: boolean;
 }
 
 export interface DesignData {
   tableGroups: TableGroup[];
   tables: TableModel[];
   relationships: Relationship[];
-  settings: DesignSettings;
+  scenarios: Scenario[];
+  scenarioGroups: ScenarioGroup[];
 }
 
 export interface DesignMeta {

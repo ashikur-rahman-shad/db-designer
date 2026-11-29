@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, newColumn, newRelationship, newTable } from "@/domain/factory";
+import { newColumn, newRelationship, newTable } from "@/domain/factory";
 import type { DesignData } from "@/domain/types";
 import { buildDrawioXml, tint } from "./drawio";
 
@@ -10,7 +10,7 @@ function design(): DesignData {
   const users = newTable({ name: "users <x>", color: "#3b82f6", x: 0, y: 0, items: [id] });
   const orders = newTable({ name: "orders", color: "#ef4444", x: 400, y: 100, items: [newColumn({ name: "id", primaryKey: true }), uid] });
   const rel = newRelationship({ fromTableId: orders.id, fromColumnId: uid.id, toTableId: users.id, toColumnId: id.id, label: "places" });
-  return { tableGroups: [], tables: [users, orders], relationships: [rel], settings: { ...DEFAULT_SETTINGS } };
+  return { tableGroups: [], tables: [users, orders], relationships: [rel], scenarios: [], scenarioGroups: [] };
 }
 
 describe("drawio export", () => {

@@ -140,11 +140,15 @@ describe("logical view: mandatory column properties", () => {
 });
 
 import { normalizeDesignData } from "./factory";
-describe("logicalMandatory setting", () => {
+import { normalizeViewOptions } from "./viewOptions";
+describe("logicalMandatory setting (application-wide)", () => {
   it("defaults to PK + FK, keeps valid saved values, drops junk", () => {
-    expect(normalizeDesignData({}).settings.logicalMandatory).toEqual(["pk", "fk"]);
-    expect(normalizeDesignData({ settings: { logicalMandatory: ["nn", "bogus", "nn", "ai"] } as never }).settings.logicalMandatory).toEqual(["nn", "ai"]);
-    expect(normalizeDesignData({ settings: { logicalMandatory: [] } as never }).settings.logicalMandatory).toEqual([]);
+    expect(normalizeViewOptions({}).logicalMandatory).toEqual(["pk", "fk"]);
+    expect(normalizeViewOptions({ logicalMandatory: ["nn", "bogus", "nn", "ai"] }).logicalMandatory).toEqual(["nn", "ai"]);
+    expect(normalizeViewOptions({ logicalMandatory: [] }).logicalMandatory).toEqual([]);
+  });
+  it("is never part of a design: a legacy settings block is dropped", () => {
+    expect("settings" in normalizeDesignData({ settings: { logicalMandatory: ["nn"] } } as never)).toBe(false);
   });
 });
 

@@ -3,8 +3,11 @@ import { useRef } from "react";
 import { snap } from "@/domain/factory";
 import { normalizeQuery, searchedLayout, tableMatches } from "@/domain/search";
 import type { TableModel } from "@/domain/types";
-import { useEditor } from "@/store/editorStore";
+import { useEditor, useScenarioFocus, useScenarioTables } from "@/store/editorStore";
 import { TableCard } from "./TableCard";
+
+/** Backdrop colour around a table focused from the Scenarios panel. */
+const SPOTLIGHT = "rgba(15, 23, 42, 0.35)";
 
 export function TableNode({ table }: { table: TableModel }) {
   const data = useEditor((s) => s.data);
@@ -19,17 +22,27 @@ export function TableNode({ table }: { table: TableModel }) {
   const resize = useRef<{ px: number; w: number; x: number } | null>(null);
 
   const q = normalizeQuery(useEditor((s) => s.search));
-  const layout = searchedLayout(data, table, q);
+  const settings = useEditor((s) => s.settings);
+  const layout = searchedLayout(data, table, q, settings);
   // The selected table is raised above the others while it stays selected (view-only; never saved).
-  const dimmed = !!q && !tableMatches(table, q);
+  // A selected scenario highlights the tables its transactions write to and dims the others.
+  const scenarioTables = useScenarioTables();
+  const inScenario = !!scenarioTables?.has(table.id);
+  // A step clicked in the Scenarios panel: its table gets a second, amber outline on top.
+  const stepFocused = useScenarioFocus()?.tableId === table.id;
+  const dimmed = (!!q && !tableMatches(table, q)) || (!!scenarioTables && !inScenario);
 
   return (
     <div
+      data-table-id={table.id}
       // Each part selects itself (header / description -> table, row -> column / group); the node only keeps the canvas from panning.
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={() => openDetail(table.id)}
-      className={`absolute overflow-hidden rounded-md shadow-md ${tableSelected ? "ring-2 ring-blue-500" : partId ? "ring-2 ring-blue-300" : "ring-1 ring-slate-300"}`}
-      style={{ left: table.x, top: table.y, width: layout.width, height: layout.height, opacity: dimmed ? 0.25 : 1, zIndex: tableSelected || partId ? 10 : q ? (dimmed ? 0 : 1) : undefined }}
+      className={`absolute overflow-hidden rounded-md shadow-md ${tableSelected ? "ring-2 ring-blue-500" : partId ? "ring-2 ring-blue-300" : inScenario ? "ring-4 ring-emerald-500" : "ring-1 ring-slate-300"} ${stepFocused ? "outline outline-4 outline-offset-4 outline-amber-400" : ""}`}
+      style={{ left: table.x, top: table.y, width: layout.width, height: layout.height, opacity: dimmed ? 0.25 : 1,
+        // Spotlight: a huge spread shadow darkens the rest of the canvas behind the focused table, plus a lift shadow.
+        boxShadow: stepFocused ? `0 0 0 50000px ${SPOTLIGHT}, 0 24px 48px -12px rgba(15, 23, 42, 0.6)` : undefined,
+        zIndex: tableSelected || partId ? 10 : stepFocused ? 5 : q || scenarioTables ? (dimmed ? 0 : 1) : undefined }}
     >
       <TableCard
         table={table}

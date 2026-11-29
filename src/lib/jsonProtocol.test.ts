@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@/domain/factory";
-import { allColumns } from "@/domain/model";
+import { allColumns, dummyRowBefore, scenarioBlocks } from "@/domain/model";
 import { routeRelationship } from "@/domain/routing";
 import { exportJson, parseJson } from "./json";
 import { validateDesignData } from "./jsonValidate";
@@ -19,6 +19,12 @@ describe("docs/JSON_PROTOCOL.md example", () => {
     expect(parsed.data.tableGroups.map((g) => g.name)).toEqual(["Customers", "Sales"]);
     expect(parsed.data.tables.map((t) => t.name)).toEqual(["users", "orders", "order_items"]);
     expect(parsed.data.relationships).toHaveLength(2);
+    expect(parsed.data.scenarioGroups.map((g) => g.name)).toEqual(["Buying"]);
+    expect(parsed.data.scenarios.map((s) => [s.number, s.groupId, s.transactionNos])).toEqual([[1, "sgr_buying", [1, 2, 3]]]);
+    expect(scenarioBlocks(parsed.data, [1, 2, 3]).map((b) => b.table.name)).toEqual(["users", "orders", "order_items", "orders"]);
+    // T3 updates the order created in T2: its state before comes from replaying the table's rows.
+    const orders = parsed.data.tables[1];
+    expect(dummyRowBefore(orders, orders.dummyRows[1])).toEqual({ col_orders_id: "100", col_orders_user: "1", col_orders_status: "new" });
     expect(validateDesignData(parsed.data)).toEqual([]);
   });
 
@@ -34,6 +40,9 @@ describe("docs/JSON_PROTOCOL.md example", () => {
     expect(again.data.tables.map((t) => t.items)).toEqual(parsed.data.tables.map((t) => t.items));
     expect(again.data.relationships).toEqual(parsed.data.relationships);
     expect(again.data.tableGroups).toEqual(parsed.data.tableGroups);
+    expect(again.data.scenarios).toEqual(parsed.data.scenarios);
+    expect(again.data.scenarioGroups).toEqual(parsed.data.scenarioGroups);
+    expect(again.data.tables.map((t) => t.dummyRows)).toEqual(parsed.data.tables.map((t) => t.dummyRows));
     expect(validateDesignData(again.data)).toEqual([]);
   });
 
@@ -58,7 +67,7 @@ describe("importer behaviour documented in the protocol", () => {
     expect(() => parseJson(wrap({ version: 99 }))).not.toThrow();
     const empty = parseJson(wrap({}));
     expect(empty.data.tables).toEqual([]);
-    expect(empty.data.settings).toEqual(DEFAULT_SETTINGS);
+    expect("settings" in empty.data).toBe(false);
   });
 
   it("applies the documented defaults for missing fields", () => {
@@ -98,7 +107,7 @@ describe("importer behaviour documented in the protocol", () => {
     expect([data.tables[0].x, data.tables[0].y, data.tables[0].width]).toEqual([10, 30, 160]);
     expect(data.tables[0].groupId).toBe("g");
     expect(data.tables[1].groupId).toBeNull();
-    expect(data.settings.logicalMandatory).toEqual(["nn"]);
+    expect("settings" in data).toBe(false); // settings are application-wide: a legacy block is ignored
     expect(data.relationships[0].labelPos).toBeNull();
   });
 

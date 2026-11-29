@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { downloadText, safeFileName } from "@/lib/download";
 import { restoreVersion } from "@/lib/designApi";
 import { buildDrawioXml } from "@/lib/drawio";
@@ -9,7 +9,7 @@ import { buildSvg } from "@/lib/exportSvg";
 import { exportJson } from "@/lib/json";
 import { useEditor } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
-import { MenuDropdown } from "../molecules/MenuDropdown";
+import { MenuDropdown, type MenuEntry } from "../molecules/MenuDropdown";
 import { DesignInfoModal } from "./DesignInfoModal";
 import { DataDictionaryModal } from "./DataDictionaryModal";
 import { ExportSqlModal } from "./ExportSqlModal";
@@ -34,7 +34,7 @@ async function copyProtocol(name: "json" | "sql") {
 
 function exportSvg() {
   const s = useEditor.getState();
-  const svg = buildSvg(s.data);
+  const svg = buildSvg(s.data, s.settings);
   if (!svg) return alert("Nothing to export: the design has no tables.");
   downloadText(`${safeFileName(s.meta.name)}.svg`, svg, "image/svg+xml");
 }
@@ -42,13 +42,13 @@ function exportSvg() {
 function exportDrawio() {
   const s = useEditor.getState();
   if (!s.data.tables.length) return alert("Nothing to export: the design has no tables.");
-  downloadText(`${safeFileName(s.meta.name)}.drawio`, buildDrawioXml(s.meta, s.data), "application/vnd.jgraph.mxfile");
+  downloadText(`${safeFileName(s.meta.name)}.drawio`, buildDrawioXml(s.meta, s.data, s.settings), "application/vnd.jgraph.mxfile");
 }
 
 async function copyDesignJson() {
   try {
     const s = useEditor.getState();
-    await navigator.clipboard.writeText(exportJson(s.meta, s.data));
+    await navigator.clipboard.writeText(exportJson(s.meta, s.data, s.settings));
   } catch {
     alert("Could not copy the JSON to the clipboard.");
   }
@@ -56,12 +56,15 @@ async function copyDesignJson() {
 
 export function MenuBar() {
   const meta = useEditor((s) => s.meta);
-  const settings = useEditor((s) => s.data.settings);
+  const settings = useEditor((s) => s.settings);
   const saveStatus = useEditor((s) => s.saveStatus);
   const tableCount = useEditor((s) => s.data.tables.length);
   const panelOpen = useEditor((s) => s.panelOpen);
+  const scenarioPanelOpen = useEditor((s) => s.scenarioPanelOpen);
   const versionInfo = useEditor((s) => s.versionInfo);
   const viewing = useEditor((s) => s.viewing);
+  // The table view is open over the canvas.
+  const detailOpen = useEditor((s) => s.detailTableId !== null);
   const search = useEditor((s) => s.search);
   const past = useEditor((s) => s.past.length);
   const future = useEditor((s) => s.future.length);
@@ -70,6 +73,8 @@ export function MenuBar() {
   const canRedo = !viewing && undoLimit > 0 && future > 0;
   const router = useRouter();
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const st = useEditor.getState();
   const close = () => setDialog(null);
 
@@ -86,6 +91,9 @@ export function MenuBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // The narrow-screen search field takes focus when it opens.
+  useEffect(() => { if (searchOpen) searchRef.current?.focus(); }, [searchOpen]);
+
   const modified = !viewing && versionInfo.latest > 0 && versionInfo.changedSinceVersion;
   const undoIcon = (flip: boolean) => (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={flip ? { transform: "scaleX(-1)" } : undefined}>
@@ -95,91 +103,74 @@ export function MenuBar() {
   );
   const iconBtn = "hidden rounded p-1 sm:block text-slate-600 hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-30";
 
-  return (
-    <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-1 gap-y-1 whitespace-nowrap border-b border-slate-200 bg-white px-2 py-1">
-      {/* Wide (xl+): one row; the two side groups share the free space equally (search centred) but never get narrower
-          than their content, so the search moves off-centre when one side is crowded.
-          Narrower: left and right groups stay together on the first row and the search drops to a centred second row. */}
-      <div className="order-1 flex min-w-0 flex-1 items-center gap-1 xl:min-w-max xl:basis-0">
-      <Link href="/" className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to all designs" aria-label="Back to all designs">←</Link>
-      <button type="button" onClick={() => !viewing && setDialog("info")} className="min-w-0 max-w-64 shrink truncate rounded px-1.5 py-1 text-sm font-semibold hover:bg-slate-100" title="Edit design info">
-        {meta.name || "Untitled"}
-      </button>
-      <MenuDropdown
-        label="File"
-        entries={[
-          { label: "Design info…", disabled: !!viewing, onClick: () => setDialog("info") },
-          { type: "separator" },
-          { label: "Save version…", disabled: !!viewing, onClick: () => setDialog("save-version") },
-          { label: "Version history…", onClick: () => setDialog("history") },
-          { type: "separator" },
-          { label: "Import…", disabled: !!viewing, onClick: () => setDialog("import") },
+  const fileEntries: MenuEntry[] = [
+      { label: "Design info…", disabled: !!viewing, onClick: () => setDialog("info") },
+      { type: "separator" },
+      { label: "Save version…", disabled: !!viewing, onClick: () => setDialog("save-version") },
+      { label: "Version history…", onClick: () => setDialog("history") },
+      { type: "separator" },
+      { label: "Import…", disabled: !!viewing, onClick: () => setDialog("import") },
+      {
+        type: "submenu",
+        label: "Export",
+        items: [
+          { label: "SQL…", onClick: () => setDialog("sql") },
           {
             type: "submenu",
-            label: "Export",
+            label: "JSON",
             items: [
-              { label: "SQL…", onClick: () => setDialog("sql") },
-              {
-                type: "submenu",
-                label: "JSON",
-                items: [
-                  { label: "Download", onClick: () => { const s = useEditor.getState(); downloadText(`${safeFileName(s.meta.name)}.json`, exportJson(s.meta, s.data), "application/json"); } },
-                  { label: "Copy", onClick: copyDesignJson },
-                ],
-              },
-              { label: "SVG", onClick: exportSvg },
-              { label: "Draw.io", onClick: exportDrawio },
+              { label: "Download", onClick: () => { const s = useEditor.getState(); downloadText(`${safeFileName(s.meta.name)}.json`, exportJson(s.meta, s.data, s.settings), "application/json"); } },
+              { label: "Copy", onClick: copyDesignJson },
             ],
           },
-          {
-            type: "submenu",
-            label: "Copy protocol",
-            items: [
-              { label: "JSON", onClick: () => copyProtocol("json") },
-              { label: "SQL", onClick: () => copyProtocol("sql") },
-            ],
-          },
-          { type: "separator" },
-          { label: "Data dictionary…", onClick: () => setDialog("dictionary") },
-          { label: "Diagram settings…", onClick: () => setDialog("settings") },
-        ]}
-      />
-      <MenuDropdown
-        label="Edit"
-        entries={[
-          { label: `Undo${canUndo ? ` (${past} step${past === 1 ? "" : "s"})` : ""}`, disabled: !canUndo, onClick: () => st.undo() },
-          { label: `Redo${canRedo ? ` (${future} step${future === 1 ? "" : "s"})` : ""}`, disabled: !canRedo, onClick: () => st.redo() },
-        ]}
-      />
-      <MenuDropdown
-        label="View"
-        entries={[
-          { label: "Full view (all columns)", checked: settings.viewMode === "full", onClick: () => st.updateSettings({ viewMode: "full" }) },
-          { label: "Logical view (logical columns only)", checked: settings.viewMode === "logical", onClick: () => st.updateSettings({ viewMode: "logical" }) },
-          { type: "separator" },
-          { label: "Collapse all groups", onClick: () => st.setAllColumnGroupsCollapsed(true) },
-          { label: "Unfold all groups", onClick: () => st.setAllColumnGroupsCollapsed(false) },
-          { type: "separator" },
-          { label: "Hide groups (always on in logical view)", checked: settings.hideGroups || settings.viewMode === "logical", disabled: settings.viewMode === "logical", onClick: () => st.updateSettings({ hideGroups: !settings.hideGroups }) },
-          { label: "Show grid", checked: settings.showGrid, onClick: () => st.updateSettings({ showGrid: !settings.showGrid }) },
-          { label: "Show column attributes (not null, unique, enum…)", checked: settings.showAttributes, onClick: () => st.updateSettings({ showAttributes: !settings.showAttributes }) },
-          { label: "Show descriptions", checked: settings.showDescriptions, onClick: () => st.updateSettings({ showDescriptions: !settings.showDescriptions }) },
-          { label: "Show line annotations", checked: settings.showLabels, onClick: () => st.updateSettings({ showLabels: !settings.showLabels }) },
-          { label: "Show cardinality markers", checked: settings.showMarkers, onClick: () => st.updateSettings({ showMarkers: !settings.showMarkers }) },
-        ]}
-      />
-      <span className="mx-0.5 hidden h-5 w-px bg-slate-200 sm:block" />
-      <button type="button" onClick={() => st.undo()} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl/⌘+Z)" className={iconBtn}>{undoIcon(false)}</button>
-      <button type="button" onClick={() => st.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl/⌘+Shift+Z)" className={iconBtn}>{undoIcon(true)}</button>
-      </div>
-      <div className="order-3 flex w-full justify-center xl:order-2 xl:w-auto">
-      <div className="relative w-72 max-w-full shrink-0">
+          { label: "SVG", onClick: exportSvg },
+          { label: "Draw.io", onClick: exportDrawio },
+        ],
+      },
+      {
+        type: "submenu",
+        label: "Copy protocol",
+        items: [
+          { label: "JSON", onClick: () => copyProtocol("json") },
+          { label: "SQL", onClick: () => copyProtocol("sql") },
+        ],
+      },
+      { type: "separator" },
+      { label: "Data dictionary…", onClick: () => setDialog("dictionary") },
+      { label: "Diagram settings…", onClick: () => setDialog("settings") },
+    ];
+  const editEntries: MenuEntry[] = [
+      { label: `Undo${canUndo ? ` (${past} step${past === 1 ? "" : "s"})` : ""}`, disabled: !canUndo, onClick: () => st.undo() },
+      { label: `Redo${canRedo ? ` (${future} step${future === 1 ? "" : "s"})` : ""}`, disabled: !canRedo, onClick: () => st.redo() },
+    ];
+  const viewEntries: MenuEntry[] = [
+      { label: "Full view (all columns)", checked: settings.viewMode === "full", onClick: () => st.updateSettings({ viewMode: "full" }) },
+      { label: "Logical view (logical columns only)", checked: settings.viewMode === "logical", onClick: () => st.updateSettings({ viewMode: "logical" }) },
+      { type: "separator" },
+      { label: "Collapse all groups", onClick: () => st.setAllColumnGroupsCollapsed(true) },
+      { label: "Unfold all groups", onClick: () => st.setAllColumnGroupsCollapsed(false) },
+      { type: "separator" },
+      { label: "Hide groups (always on in logical view)", checked: settings.hideGroups || settings.viewMode === "logical", disabled: settings.viewMode === "logical", onClick: () => st.updateSettings({ hideGroups: !settings.hideGroups }) },
+      { label: "Show grid", checked: settings.showGrid, onClick: () => st.updateSettings({ showGrid: !settings.showGrid }) },
+      { label: "Show column attributes (not null, unique, enum…)", checked: settings.showAttributes, onClick: () => st.updateSettings({ showAttributes: !settings.showAttributes }) },
+      { label: "Show descriptions", checked: settings.showDescriptions, onClick: () => st.updateSettings({ showDescriptions: !settings.showDescriptions }) },
+      { label: "Show line annotations", checked: settings.showLabels, onClick: () => st.updateSettings({ showLabels: !settings.showLabels }) },
+      { label: "Show cardinality markers", checked: settings.showMarkers, onClick: () => st.updateSettings({ showMarkers: !settings.showMarkers }) },
+    ];
+  const searchField = (
+      <div className="relative w-full">
         <svg className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <input
+          ref={searchRef}
           type="text"
           value={search}
           onChange={(e) => st.setSearch(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Escape" && search) { e.stopPropagation(); st.setSearch(""); } }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            if (search) st.setSearch("");
+            else setSearchOpen(false);
+          }}
           placeholder="Search tables, columns, lines…"
           aria-label="Search tables, columns and line labels (name, description, enum values, default)"
           title="Search tables, columns and line labels (name, description, enum values, default)"
@@ -189,9 +180,76 @@ export function MenuBar() {
           <button type="button" onClick={() => st.setSearch("")} aria-label="Clear search" title="Clear search" className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded px-1 text-sm leading-none text-slate-400 hover:text-slate-700">✕</button>
         )}
       </div>
+  );
+
+  return (
+    <header className="relative flex h-11 shrink-0 items-center gap-1 whitespace-nowrap border-b border-slate-200 bg-white px-2">
+      {/* Always one row. Wide (xl+): the two side groups share the free space equally (search centred) but never get
+          narrower than their content. Narrower: the search takes whatever is left between them, and the design name
+          truncates first. Below md the search becomes an icon that opens a full-width field over the bar; below sm the
+          File / Edit / View menus fold into one menu. */}
+      <div className="flex min-w-0 shrink items-center gap-1 xl:min-w-max xl:flex-1 xl:basis-0">
+      {/* While the table view is open, "back" closes it and returns to the design (canvas) instead of leaving the editor. */}
+      {detailOpen ? (
+        <button type="button" onClick={() => { const s = useEditor.getState(); s.openDetail(null); }} className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to the design" aria-label="Back to the design">←</button>
+      ) : (
+        <Link href="/" className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to all designs" aria-label="Back to all designs">←</Link>
+      )}
+      <button
+        type="button"
+        onClick={() => st.setScenarioPanelOpen(!scenarioPanelOpen)}
+        aria-pressed={scenarioPanelOpen}
+        aria-label="Toggle Scenarios panel"
+        title={`${scenarioPanelOpen ? "Hide" : "Show"} Scenarios panel (Ctrl/⌘+Shift+B)`}
+        className="flex shrink-0 flex-col items-center rounded px-1 pb-0.5 pt-1 leading-none text-slate-500 hover:bg-slate-100 aria-pressed:text-slate-700"
+      >
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+          <rect x="2" y="3" width="14" height="12" rx="1.5" />
+          <path d="M6.5 3v12" />
+          {scenarioPanelOpen && <rect x="2" y="3" width="4.5" height="12" fill="currentColor" stroke="none" opacity="0.35" />}
+        </svg>
+        <span className="mt-0.5 text-[9px] font-medium">Scenarios</span>
+      </button>
+      <button type="button" onClick={() => !viewing && setDialog("info")} className="min-w-0 max-w-64 shrink truncate rounded px-1.5 py-1 text-sm font-semibold hover:bg-slate-100" title={meta.name ? `${meta.name} — edit design info` : "Edit design info"}>
+        {meta.name || "Untitled"}
+      </button>
+      <div className="flex shrink-0 sm:hidden">
+        <MenuDropdown
+          ariaLabel="Menu"
+          title="Menu"
+          label={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>}
+          entries={[
+            { type: "submenu", label: "File", items: fileEntries },
+            { type: "submenu", label: "Edit", items: editEntries },
+            { type: "submenu", label: "View", items: viewEntries },
+          ]}
+        />
       </div>
-      <div className="order-2 flex shrink-0 items-center justify-end gap-1 xl:order-3 xl:min-w-max xl:flex-1 xl:basis-0">
-      <span className="shrink-0 whitespace-nowrap px-1 text-xs text-slate-500" title="Number of tables in this design">
+      <div className="hidden shrink-0 items-center sm:flex">
+        <MenuDropdown label="File" entries={fileEntries} />
+        <MenuDropdown label="Edit" entries={editEntries} />
+        <MenuDropdown label="View" entries={viewEntries} />
+      </div>
+      <span className="mx-0.5 hidden h-5 w-px shrink-0 bg-slate-200 sm:block" />
+      <button type="button" onClick={() => st.undo()} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl/⌘+Z)" className={iconBtn}>{undoIcon(false)}</button>
+      <button type="button" onClick={() => st.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl/⌘+Shift+Z)" className={iconBtn}>{undoIcon(true)}</button>
+      </div>
+      {/* Inline search (md+): fills the gap between the side groups, up to 18rem. */}
+      <div className="hidden min-w-32 flex-1 justify-center px-1 md:flex xl:flex-none">
+        <div className="w-full max-w-72 xl:w-72">{searchField}</div>
+      </div>
+      <div className="ml-auto flex shrink-0 items-center justify-end gap-1 xl:ml-0 xl:min-w-max xl:flex-1 xl:basis-0">
+      <button
+        type="button"
+        onClick={() => setSearchOpen(true)}
+        aria-label="Search"
+        title={search ? `Search: “${search}”` : "Search tables, columns, lines"}
+        className={`relative shrink-0 rounded p-1.5 hover:bg-slate-100 md:hidden ${search ? "text-blue-600" : "text-slate-500"}`}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        {search && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-blue-600" />}
+      </button>
+      <span className="hidden shrink-0 whitespace-nowrap px-1 text-xs text-slate-500 lg:inline" title="Number of tables in this design">
         {tableCount} {tableCount === 1 ? "table" : "tables"}
       </span>
       <span
@@ -211,25 +269,28 @@ export function MenuBar() {
         type="button"
         onClick={() => setDialog("history")}
         title="Version history"
-        className={`rounded px-2 py-1 text-xs ${viewing ? "bg-amber-100 font-semibold text-amber-800 hover:bg-amber-200" : "text-slate-600 hover:bg-slate-100"}`}
+        className={`shrink-0 rounded px-2 py-1 text-xs ${viewing ? "bg-amber-100 font-semibold text-amber-800 hover:bg-amber-200" : "text-slate-600 hover:bg-slate-100"}`}
       >
-        {viewing ? `v${viewing.version} · viewing` : versionInfo.latest ? `v${versionInfo.latest}` : "No versions"}
+        {viewing ? <>v{viewing.version}<span className="hidden sm:inline"> · viewing</span></> : versionInfo.latest ? `v${versionInfo.latest}` : "No versions"}
         {modified && <span className="ml-1 text-amber-600" title="Changes since this version" aria-label="Modified">●</span>}
       </button>
       {viewing ? (
         <>
           <Button variant="primary" size="sm" onClick={() => router.push(`/designs/${useEditor.getState().id}`)} title="Back to the latest, editable design">
-            Jump to latest{versionInfo.latest ? ` (v${versionInfo.latest})` : ""}
+            <span className="xl:hidden">Latest</span>
+            <span className="hidden xl:inline">Jump to latest{versionInfo.latest ? ` (v${versionInfo.latest})` : ""}</span>
           </Button>
           <Button
             size="sm"
+            title={`Restore version ${viewing.version} as the current design`}
             onClick={async () => {
               if (!confirm(`Restore version ${viewing.version} as the current design? Version history is kept.${versionInfo.changedSinceVersion ? "\n\nThe current design has changes that are not in a saved version; they will be replaced." : ""}`)) return;
               await restoreVersion(viewing.version);
               router.push(`/designs/${useEditor.getState().id}`);
             }}
           >
-            Restore this version
+            <span className="xl:hidden">Restore</span>
+            <span className="hidden xl:inline">Restore this version</span>
           </Button>
         </>
       ) : (
@@ -255,15 +316,23 @@ export function MenuBar() {
         aria-pressed={panelOpen}
         aria-label="Toggle Properties panel"
         title={`${panelOpen ? "Hide" : "Show"} Properties panel (Ctrl/⌘+B)`}
-        className="shrink-0 rounded p-1.5 text-slate-500 hover:bg-slate-100"
+        className="flex shrink-0 flex-col items-center rounded px-1 pb-0.5 pt-1 leading-none text-slate-500 hover:bg-slate-100 aria-pressed:text-slate-700"
       >
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4">
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
           <rect x="2" y="3" width="14" height="12" rx="1.5" />
           <path d="M11.5 3v12" />
           {panelOpen && <rect x="11.5" y="3" width="4.5" height="12" fill="currentColor" stroke="none" opacity="0.35" />}
         </svg>
+        <span className="mt-0.5 text-[9px] font-medium">Properties</span>
       </button>
       </div>
+      {/* Narrow screens: the search opens as a full-width field over the bar. */}
+      {searchOpen && (
+        <div className="absolute inset-0 z-30 flex items-center gap-2 bg-white px-2 md:hidden">
+          <button type="button" onClick={() => setSearchOpen(false)} className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Close search (the filter stays on)" aria-label="Close search">←</button>
+          {searchField}
+        </div>
+      )}
 
       {dialog === "info" && <DesignInfoModal onClose={close} />}
       {dialog === "save-version" && <SaveVersionModal onClose={close} />}
@@ -276,8 +345,8 @@ export function MenuBar() {
           replacing
           onClose={close}
           onImport={({ meta: m, data, source }) => {
-            // SQL carries no view settings: keep this design's own.
-            if (source === "sql") data.settings = useEditor.getState().data.settings;
+            // SQL carries no scenarios: keep this design's own.
+            if (source === "sql") data.scenarios = useEditor.getState().data.scenarios;
             useEditor.getState().replaceAll(data, m);
             close();
           }}

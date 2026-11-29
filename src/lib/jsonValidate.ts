@@ -70,5 +70,23 @@ export function validateDesignData(data: DesignData): string[] {
     if (fkColumns.has(r.fromColumnId)) warn(`column ${from.name}.${fc.name} is the foreign key of more than one relationship`);
     fkColumns.add(r.fromColumnId);
   }
+  const scenarioNos = new Set<number>();
+  const scenarioGroupIds = new Set<string>();
+  for (const g of data.scenarioGroups ?? []) { unique(g.id, `scenario group "${g.name}"`); scenarioGroupIds.add(g.id); }
+  for (const sc of data.scenarios ?? []) {
+    unique(sc.id, `scenario #${sc.number}`);
+    if (sc.groupId && !scenarioGroupIds.has(sc.groupId)) warn(`scenario #${sc.number}: its group ${sc.groupId} does not exist (it is shown ungrouped)`);
+    if (scenarioNos.has(sc.number)) err(`two scenarios have number ${sc.number} (scenario numbers must be unique)`);
+    scenarioNos.add(sc.number);
+  }
+  const steps = new Map<string, string>();
+  for (const t of data.tables) for (const r of t.dummyRows ?? []) {
+    unique(r.id, `a dummy row of "${t.name}"`);
+    if (r.action !== "create" && !r.where.trim()) warn(`a dummy row of "${t.name}" is an ${r.action} without a where condition`);
+    if (r.txNo === null || r.subTxNo === null) { warn(`a dummy row of "${t.name}" has no transaction no / sub-transaction no`); continue; }
+    const k = `${r.txNo}.${r.subTxNo}`;
+    if (steps.has(k)) warn(`transaction ${r.txNo} sub-transaction ${r.subTxNo} is used by two dummy rows ("${steps.get(k)}" and "${t.name}")`);
+    else steps.set(k, t.name);
+  }
   return out;
 }

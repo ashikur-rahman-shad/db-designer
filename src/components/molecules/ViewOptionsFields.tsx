@@ -1,11 +1,24 @@
 "use client";
-import type { ViewOptions } from "@/domain/viewOptions";
+import { useState } from "react";
+import { LOGICAL_PROPS, type LabelDirection } from "@/domain/types";
+import { MAX_UNDO_LIMIT, type ViewOptions } from "@/domain/viewOptions";
 import { Checkbox } from "../atoms/Checkbox";
-import { Field } from "./Field";
 import { SelectInput } from "../atoms/SelectInput";
+import { TextInput } from "../atoms/TextInput";
+import { ColorPicker } from "./ColorPicker";
+import { Field } from "./Field";
 
-/** The remembered (global) view options as a form. Used by the home page Settings dialog. */
+/**
+ * The software-wide diagram settings as a form (they apply to every diagram, never to one design).
+ * Used by the home page Settings dialog and the diagram's Settings dialog. The undo limit is applied on blur / Enter.
+ */
 export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void }) {
+  // Edited as text and applied on blur / Enter: lowering the limit drops old steps, so it must not happen mid-typing.
+  const [undoDraft, setUndoDraft] = useState<string | null>(null);
+  const commitUndo = () => {
+    if (undoDraft !== null && undoDraft.trim() !== "") onChange({ undoLimit: Number(undoDraft) });
+    setUndoDraft(null);
+  };
   return (
     <div className="space-y-4">
       <Field label="Diagram view">
@@ -14,15 +27,69 @@ export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onC
           <option value="logical">Logical view (logical columns only)</option>
         </SelectInput>
       </Field>
+      <Field label={`Line corner radius: ${value.cornerRadius}px`}>
+        <input type="range" min={0} max={30} step={1} value={value.cornerRadius} onChange={(e) => onChange({ cornerRadius: Number(e.target.value) })} className="w-full accent-blue-600" />
+      </Field>
+      <Field label={`Line width: ${value.lineWidth}px`}>
+        <input type="range" min={1} max={5} step={0.5} value={value.lineWidth} onChange={(e) => onChange({ lineWidth: Number(e.target.value) })} className="w-full accent-blue-600" />
+      </Field>
+      <Field label={`Line stub length: ${value.stubLength}px (distance before the first bend)`}>
+        <input type="range" min={10} max={60} step={10} value={value.stubLength} onChange={(e) => onChange({ stubLength: Number(e.target.value) })} className="w-full accent-blue-600" />
+      </Field>
+      <Field label="Line color">
+        <input type="color" value={value.lineColor} onChange={(e) => onChange({ lineColor: e.target.value })} className="h-8 w-14 cursor-pointer rounded border border-slate-300" />
+      </Field>
+      <Field label="Default color for new tables">
+        <ColorPicker value={value.defaultTableColor} onChange={(c) => onChange({ defaultTableColor: c })} />
+      </Field>
+      <Field label="Undo history (steps)">
+        <div className="flex items-center gap-2">
+          <TextInput
+            type="number" min={0} max={MAX_UNDO_LIMIT} step={1} value={undoDraft ?? value.undoLimit} aria-label="Number of undo steps"
+            onChange={(e) => setUndoDraft(e.target.value)} onBlur={commitUndo} onKeyDown={(e) => e.key === "Enter" && commitUndo()}
+            className="!w-24"
+          />
+          <span className="text-xs text-slate-500">0 turns undo / redo off (max {MAX_UNDO_LIMIT}).</span>
+        </div>
+      </Field>
+      <Field label="Relationship labels read">
+        <SelectInput value={value.labelDirection} onChange={(e) => onChange({ labelDirection: e.target.value as LabelDirection })}>
+          <option value="parent-to-child">Parent to child:  parent |label&gt; child</option>
+          <option value="child-to-parent">Child to parent:  parent &lt;label| child</option>
+        </SelectInput>
+        <p className="mt-1 text-xs text-slate-500">Which way the pointed end of each label faces. Individual relationships can override it.</p>
+      </Field>
       <div className="space-y-2">
         <Checkbox label="Hide groups (show columns without groups)" checked={value.hideGroups} onChange={(e) => onChange({ hideGroups: e.target.checked })} />
         <Checkbox label="Show grid" checked={value.showGrid} onChange={(e) => onChange({ showGrid: e.target.checked })} />
+        <Checkbox label="Show cardinality markers (crow’s foot)" checked={value.showMarkers} onChange={(e) => onChange({ showMarkers: e.target.checked })} />
         <Checkbox label="Show column attributes (not null, unique, enum…)" checked={value.showAttributes} onChange={(e) => onChange({ showAttributes: e.target.checked })} />
         <Checkbox label="Show descriptions" checked={value.showDescriptions} onChange={(e) => onChange({ showDescriptions: e.target.checked })} />
         <Checkbox label="Show line annotations" checked={value.showLabels} onChange={(e) => onChange({ showLabels: e.target.checked })} />
-        <Checkbox label="Show cardinality markers (crow’s foot)" checked={value.showMarkers} onChange={(e) => onChange({ showMarkers: e.target.checked })} />
         <Checkbox label="Open the Properties panel in the designer" checked={value.panelOpen} onChange={(e) => onChange({ panelOpen: e.target.checked })} />
+        <Checkbox label="Open the Scenarios panel in the designer" checked={value.scenarioPanelOpen} onChange={(e) => onChange({ scenarioPanelOpen: e.target.checked })} />
+        <Checkbox label="Animations (e.g. the canvas glides to a table brought into view)" checked={value.animations} onChange={(e) => onChange({ animations: e.target.checked })} />
       </div>
+      <div className="rounded-md border border-slate-200 p-3">
+        <h3 className="text-sm font-semibold">Mandatory logical column properties</h3>
+        <p className="mb-2 mt-0.5 text-xs text-slate-500">
+          In the logical view, columns with any of these properties always appear, even if the column&apos;s own
+          “Logical” flag is off.
+        </p>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {LOGICAL_PROPS.map((p) => (
+            <Checkbox
+              key={p.key}
+              label={<span title={p.title}>{p.label}</span>}
+              checked={value.logicalMandatory.includes(p.key)}
+              onChange={(e) =>
+                onChange({ logicalMandatory: e.target.checked ? [...value.logicalMandatory, p.key] : value.logicalMandatory.filter((k) => k !== p.key) })
+              }
+            />
+          ))}
+        </div>
+      </div>
+      <p className="text-xs text-slate-400">Tables and lines always snap to a 10px grid; lines are always orthogonal.</p>
     </div>
   );
 }

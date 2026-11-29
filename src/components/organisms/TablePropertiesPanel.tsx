@@ -9,6 +9,8 @@ import { SelectInput } from "../atoms/SelectInput";
 import { TextArea } from "../atoms/TextArea";
 import { TextInput } from "../atoms/TextInput";
 import { ColorPicker } from "../molecules/ColorPicker";
+import { SectionHeader } from "../molecules/SectionHeader";
+import { allColumns, duplicateTxRowIds } from "@/domain/model";
 import { Field } from "../molecules/Field";
 import { ConnectedColumnEditor } from "./ConnectedColumnEditor";
 import { Indexes } from "./Indexes";
@@ -26,6 +28,7 @@ const HINT_CLASS: Record<Hint["pos"], string> = {
 
 export function TablePropertiesPanel({ table }: { table: TableModel }) {
   const data = useEditor((s) => s.data);
+  const pc = useEditor((s) => s.panelCollapse);
   const st = useEditor.getState();
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hint, setHint] = useState<Hint | null>(null);
@@ -145,7 +148,7 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
               onChange={(e) =>
                 st.updateTable(table.id, e.target.value === "auto"
                   ? { autoWidth: true }
-                  : { autoWidth: false, width: tableLayout(data, table).width })
+                  : { autoWidth: false, width: tableLayout(data, table, {}, useEditor.getState().settings).width })
               }
               aria-label="Width mode"
             >
@@ -164,13 +167,23 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
         </Field>
       </div>
 
-      <div className="flex items-center gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Columns</h3>
-        <Button size="sm" className="ml-auto" onClick={() => st.addColumn(table.id)}>+ Column</Button>
-        <Button size="sm" onClick={() => st.addGroup(table.id)}>+ Group</Button>
+      <div className="flex items-center gap-2 border-t border-slate-200 pt-3">
+        <Button size="sm" variant="ghost" title="Collapse the Columns, every column group, Indexes and Dummy data"
+          onClick={() => st.setPanelCollapse({ columns: true, indexes: true, dummyData: true, groups: groups.map((g) => g.id) })}>⊟ Collapse all</Button>
+        <Button size="sm" variant="ghost" title="Expand the Columns, every column group, Indexes and Dummy data"
+          onClick={() => st.setPanelCollapse({ columns: false, indexes: false, dummyData: false, groups: [] })}>⊞ Expand all</Button>
       </div>
 
-      <div className="space-y-2">
+      <SectionHeader
+        title="Columns" open={!pc.columns} count={allColumns(table).length}
+        onToggle={() => st.setPanelCollapse({ columns: !pc.columns })}
+        actions={<>
+          <Button size="sm" onClick={() => { st.addColumn(table.id); st.setPanelCollapse({ columns: false }); }}>+ Column</Button>
+          <Button size="sm" onClick={() => { st.addGroup(table.id); st.setPanelCollapse({ columns: false }); }}>+ Group</Button>
+        </>}
+      />
+
+      {!pc.columns && <div className="space-y-2">
         {table.items.map((item, idx) =>
           item.kind === "column" ? (
             renderColumn(item, table.items.filter((i) => i.kind === "column"), "")
@@ -185,21 +198,26 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
                     title="Drag to reorder the group"
                     className="cursor-grab select-none px-0.5 text-slate-400 hover:text-slate-700 active:cursor-grabbing"
                   >⋮⋮</span>
-                  <IconButton onClick={() => st.updateGroup(table.id, item.id, { collapsed: !item.collapsed })} aria-label="Toggle group" title="Collapse / expand on the diagram">
-                    {item.collapsed ? "▶" : "▼"}
+                  <IconButton onClick={() => st.togglePanelGroup(item.id)} aria-expanded={!pc.groups.includes(item.id)} aria-label="Collapse / expand group in the panel" title="Collapse / expand this group here">
+                    <span className={`inline-block transition-transform ${pc.groups.includes(item.id) ? "" : "rotate-90"}`}>▶</span>
                   </IconButton>
                   <TextInput value={item.name} onChange={(e) => st.updateGroup(table.id, item.id, { name: e.target.value })} aria-label="Group name" className="font-semibold" />
+                  <span className="shrink-0 text-[10px] text-slate-400" title="Columns in the group">{item.columns.length}</span>
+                  <IconButton
+                    active={!item.collapsed} onClick={() => st.updateGroup(table.id, item.id, { collapsed: !item.collapsed })}
+                    aria-label="Toggle group on the diagram" title={item.collapsed ? "Collapsed on the diagram — click to unfold it there" : "Unfolded on the diagram — click to collapse it there"}
+                  >{item.collapsed ? "⊞" : "⊟"}</IconButton>
                   <IconButton disabled={idx === 0} onClick={() => st.moveItem(table.id, item.id, -1)} aria-label="Move group up">▲</IconButton>
                   <IconButton disabled={idx === table.items.length - 1} onClick={() => st.moveItem(table.id, item.id, 1)} aria-label="Move group down">▼</IconButton>
                   <IconButton onClick={() => st.deleteGroup(table.id, item.id)} aria-label="Delete group (keeps columns)" title="Delete group (columns are kept)" className="hover:!bg-red-100 hover:!text-red-600">✕</IconButton>
                 </div>
-                <TextArea
+                {!pc.groups.includes(item.id) && <TextArea
                   value={item.description} placeholder="Group description"
                   onChange={(e) => st.updateGroup(table.id, item.id, { description: e.target.value })}
                   className="mt-1.5"
-                />
+                />}
               </div>
-              <div className="mt-1.5 space-y-1.5 border-l-2 border-indigo-200 pl-2">
+              {!pc.groups.includes(item.id) && <div className="mt-1.5 space-y-1.5 border-l-2 border-indigo-200 pl-2">
                 {item.columns.map((c) => renderColumn(c, item.columns, item.id))}
                 <div
                   onDragOver={(e) => overEnd(item.id, e)}
@@ -209,7 +227,7 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
                   <Button size="sm" variant="ghost" onClick={() => st.addColumn(table.id, item.id)}>+ Column in group</Button>
                   {drag?.type === "column" && <span className="ml-auto pr-2 text-[11px] text-indigo-400">drop to add to group</span>}
                 </div>
-              </div>
+              </div>}
             </div>
           ),
         )}
@@ -223,13 +241,54 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
             drop here for end of table (outside any group)
           </div>
         )}
-      </div>
+      </div>}
 
-      <Indexes table={table} />
+      <Indexes table={table} open={!pc.indexes} onToggle={() => st.setPanelCollapse({ indexes: !pc.indexes })} />
+
+      <DummyDataSummary table={table} open={!pc.dummyData} onToggle={() => st.setPanelCollapse({ dummyData: !pc.dummyData })} />
 
       <Button variant="danger" className="w-full" onClick={() => confirm(`Delete table “${table.name}”?`) && st.deleteTable(table.id)}>
         Delete table
       </Button>
+    </div>
+  );
+}
+
+/** Compact view of the table's dummy rows; the rows are edited in the table view's "Dummy data" tab. */
+function DummyDataSummary({ table, open, onToggle }: { table: TableModel; open: boolean; onToggle: () => void }) {
+  const data = useEditor((s) => s.data);
+  const st = useEditor.getState();
+  const rows = table.dummyRows ?? [];
+  const cols = allColumns(table);
+  const dup = duplicateTxRowIds(data);
+  const missing = rows.filter((r) => r.txNo === null || r.subTxNo === null).length;
+  const sorted = [...rows].sort((a, b) => (a.txNo ?? Infinity) - (b.txNo ?? Infinity) || (a.subTxNo ?? Infinity) - (b.subTxNo ?? Infinity));
+  return (
+    <div className="space-y-2">
+      <SectionHeader
+        title="Dummy data" open={open} onToggle={onToggle} count={rows.length}
+        actions={<Button size="sm" onClick={() => st.openDetailTab(table.id, "data")} title="Edit the rows in the table view">Edit rows</Button>}
+      />
+      {open && (rows.length === 0 ? (
+        <p className="text-sm italic text-slate-400">No dummy rows. Each row has a transaction no and a sub-transaction no that you type.</p>
+      ) : (
+        <>
+          <ul className="space-y-0.5 text-xs">
+            {sorted.slice(0, 12).map((r) => (
+              <li key={r.id} className="flex gap-2 truncate">
+                <span className={`mono shrink-0 rounded px-1 ${dup.has(r.id) ? "bg-red-100 text-red-700" : r.txNo === null || r.subTxNo === null ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                  T{r.txNo ?? "?"}.{r.subTxNo ?? "?"}
+                </span>
+                {r.name && <span className="shrink-0 font-medium text-slate-700" title={r.description || undefined}>{r.name}</span>}
+                <span className="mono truncate text-slate-500">{cols.filter((c) => r.values[c.id] !== undefined).map((c) => `${c.name}=${r.values[c.id]}`).join(", ") || "(all NULL)"}</span>
+              </li>
+            ))}
+          </ul>
+          {rows.length > 12 && <p className="text-xs text-slate-400">… and {rows.length - 12} more.</p>}
+          {missing > 0 && <p className="text-xs text-amber-700">{missing} row{missing > 1 ? "s have" : " has"} no transaction / sub-transaction no yet.</p>}
+          {rows.some((r) => dup.has(r.id)) && <p className="text-xs text-red-600">Some transaction / sub-transaction pairs are used twice in the design.</p>}
+        </>
+      ))}
     </div>
   );
 }

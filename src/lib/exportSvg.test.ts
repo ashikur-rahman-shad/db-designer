@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, newColumn, newRelationship, newTable } from "@/domain/factory";
+import { newColumn, newRelationship, newTable } from "@/domain/factory";
 import type { DesignData } from "@/domain/types";
 import { buildSvg } from "./exportSvg";
 
@@ -9,7 +9,7 @@ function design(): DesignData {
   const parent = newTable({ name: "owner", x: 400, y: 100, items: [pk] });
   const child = newTable({ name: "item", x: 0, y: 0, items: [newColumn({ name: "id", primaryKey: true }), fk] });
   const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id, label: "owns" });
-  return { tableGroups: [], tables: [child, parent], relationships: [rel], settings: { ...DEFAULT_SETTINGS } };
+  return { tableGroups: [], tables: [child, parent], relationships: [rel], scenarios: [], scenarioGroups: [] };
 }
 
 describe("buildSvg", () => {

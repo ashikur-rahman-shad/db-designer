@@ -7,10 +7,11 @@
  *  - every relationship = an orthogonal edge connected to the cell of its column, with the design's colour / width,
  *    native ER crow's-foot / one end markers and the label. The connection points follow the canvas routing.
  */
-import { tableLayout, HEADER_H, LINE_H, type LayoutRow } from "@/domain/layout";
+import { HEADER_H, LINE_H, type LayoutRow } from "@/domain/layout";
 import { allColumns } from "@/domain/model";
 import { routeRelationship, tableBoxes } from "@/domain/routing";
-import type { DesignData, DesignMeta, TableModel } from "@/domain/types";
+import { DEFAULT_SETTINGS } from "@/domain/factory";
+import type { DesignData, DesignMeta, DesignSettings, TableModel } from "@/domain/types";
 
 const hex2 = (n: number) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
 
@@ -32,9 +33,8 @@ const [I3, I4, I5, I6] = [8, 10, 12, 14].map((n) => " ".repeat(n));
 const hexColor = (c: string) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim()) ? c.trim() : "#000000");
 const clamp01 = (n: number) => Math.min(1, Math.max(0, Math.round(n * 1000) / 1000));
 
-function buildCells(meta: DesignMeta, data: DesignData): string {
-  const { settings } = data;
-  const boxes = tableBoxes(data, "");
+function buildCells(data: DesignData, settings: DesignSettings): string {
+  const boxes = tableBoxes(data, "", settings);
   const PAD = 48;
   const all = [...boxes.values()];
   const ox = PAD - (all.length ? Math.min(...all.map((b) => b.x)) : 0);
@@ -119,7 +119,7 @@ function buildCells(meta: DesignMeta, data: DesignData): string {
   // ---- relationships ----------------------------------------------------------------------------------------------
   const lineColor = hexColor(settings.lineColor);
   for (const rel of data.relationships) {
-    const route = routeRelationship(rel, data, boxes);
+    const route = routeRelationship(rel, data, boxes, settings);
     const a = anchor.get(rel.fromColumnId), b = anchor.get(rel.toColumnId);
     if (!route || !a || !b) continue;
     const fromTable = data.tables.find((t) => t.id === rel.fromTableId)!;
@@ -159,7 +159,8 @@ function buildCells(meta: DesignMeta, data: DesignData): string {
  * Written exactly the way draw.io itself saves a file (pretty-printed, sorted attributes, `<mxfile host agent>` only):
  * Lucidchart's importer rejects the same content in any other shape ("not a valid draw.io file").
  */
-export function buildDrawioXml(meta: DesignMeta, data: DesignData): string {
+/** `settings` = the application-wide diagram settings (line style, markers, labels, ...). */
+export function buildDrawioXml(meta: DesignMeta, data: DesignData, settings: DesignSettings = DEFAULT_SETTINGS): string {
   const name = attr(meta.name.trim() || "Design");
   return [
     `<mxfile host="Electron" agent="DB Designer">`,
@@ -168,7 +169,7 @@ export function buildDrawioXml(meta: DesignMeta, data: DesignData): string {
     `      <root>`,
     `        <mxCell id="0" />`,
     `        <mxCell id="1" parent="0" />`,
-    buildCells(meta, data),
+    buildCells(data, settings),
     `      </root>`,
     `    </mxGraphModel>`,
     `  </diagram>`,

@@ -1,5 +1,6 @@
+import { DEFAULT_VIEW_OPTIONS } from "@/domain/viewOptions";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, newColumn, newGroup, newTable } from "@/domain/factory";
+import { newColumn, newGroup, newTable } from "@/domain/factory";
 import { exportSql } from "@/lib/sql/export";
 import { parseSql } from "@/lib/sql/import";
 import { useEditor } from "./editorStore";
@@ -11,7 +12,7 @@ function setup() {
   const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => newColumn({ name }));
   const g = newGroup({ name: "G", columns: [c, d] });
   const t = newTable({ items: [a, b, g] });
-  useEditor.setState({ data: { tableGroups: [], tables: [t], relationships: [], settings: { ...DEFAULT_SETTINGS } } });
+  useEditor.setState({ data: { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] } });
   return { t, a, b, c, d, g };
 }
 const cur = () => useEditor.getState().data.tables[0];
@@ -39,7 +40,7 @@ describe("moveNode", () => {
 describe("enum", () => {
   it("round trips through SQL", () => {
     const t = newTable({ items: [newColumn({ name: "status", enumValues: "draft, paid" })] });
-    const sql = exportSql({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [t], relationships: [], settings: { ...DEFAULT_SETTINGS } });
+    const sql = exportSql({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] });
     expect(parseSql(sql).data.tables[0].items[0]).toMatchObject({ enumValues: "draft, paid" });
   });
 });
@@ -81,7 +82,7 @@ describe("viewing an old version is read-only", () => {
     // view options still work (locally) and don't mark the document dirty
     st.updateSettings({ viewMode: "logical" });
     st.setAllColumnGroupsCollapsed(true);
-    expect(useEditor.getState().data.settings.viewMode).toBe("logical");
+    expect(useEditor.getState().settings.viewMode).toBe("logical");
     expect(useEditor.getState().rev).toBe(0);
     expect(useEditor.getState().saveStatus).toBe("saved");
     // saving is refused outright (no network call is even attempted)
@@ -105,30 +106,33 @@ describe("view state is not an edit; load applies remembered view options", () =
     expect(dirty()).toBe(0);
     expect(useEditor.getState().saveStatus).toBe("saved");
     expect(useEditor.getState().versionInfo.changedSinceVersion).toBe(false);
-    expect(useEditor.getState().data.settings.showGrid).toBe(false);
-    // ...but a design setting and a real edit are edits
-    st.updateSettings({ cornerRadius: 4 });
-    expect(dirty()).toBe(1);
+    expect(useEditor.getState().settings.showGrid).toBe(false);
+    // rendering settings are software-wide too, not edits of this design...
+    st.updateSettings({ cornerRadius: 4, lineColor: "#000000", logicalMandatory: ["pk"] });
+    expect(dirty()).toBe(0);
+    expect(useEditor.getState().settings.cornerRadius).toBe(4);
+    expect("settings" in useEditor.getState().data).toBe(false);
+    // ...but a real edit is
     st.updateTable(cur().id, { name: "renamed" });
-    expect(dirty()).toBe(2);
+    expect(dirty()).toBe(1);
   });
 
-  it("load: remembered view options override the design's, and groups start collapsed", () => {
+  it("load: applies the application-wide settings, and groups start collapsed", () => {
     const { t } = setup();
     const design = {
       id: "d1", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "",
-      data: { tableGroups: [], tables: [t], relationships: [], settings: { ...DEFAULT_SETTINGS, showGrid: true, cornerRadius: 3 } },
+      data: { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] },
     };
-    useEditor.getState().load(design, undefined, null, { viewMode: "logical", showGrid: false, showLabels: false, showMarkers: true, showAttributes: true, showDescriptions: false, hideGroups: false, panelOpen: false, undoLimit: 50 });
+    useEditor.getState().load(design, undefined, null, { ...DEFAULT_VIEW_OPTIONS, viewMode: "logical", showGrid: false, showLabels: false, showDescriptions: false, panelOpen: false, cornerRadius: 12 });
     const s = useEditor.getState();
-    expect(s.data.settings).toMatchObject({ showGrid: false, viewMode: "logical", showLabels: false, showDescriptions: false, cornerRadius: 3 });
+    expect(s.settings).toMatchObject({ showGrid: false, viewMode: "logical", showLabels: false, showDescriptions: false, cornerRadius: 12 });
     expect(s.panelOpen).toBe(false);
     expect(s.data.tables[0].items.filter((i) => i.kind === "group").every((g) => (g as ReturnType<typeof newGroup>).collapsed)).toBe(true);
     expect(design.data.tables[0].items.some((i) => i.kind === "group" && !i.collapsed)).toBe(true); // props not mutated
     expect(s.rev).toBe(0);
     // loading again without options keeps the current view options (e.g. after a restore)
     useEditor.getState().load(design);
-    expect(useEditor.getState().data.settings.showGrid).toBe(false);
+    expect(useEditor.getState().settings.showGrid).toBe(false);
     expect(useEditor.getState().panelOpen).toBe(false);
   });
 
@@ -144,7 +148,7 @@ describe("multi-table selection and group actions", () => {
     const mk = (name: string, x: number) => newTable({ name, x, y: 0, items: [newColumn({ name: "id" })] });
     const [a, b, c] = [mk("a", 0), mk("b", 300), mk("c", 600)];
     useEditor.setState({
-      data: { tableGroups: [], tables: [a, b, c], relationships: [], settings: { ...DEFAULT_SETTINGS } },
+      data: { tableGroups: [], tables: [a, b, c], relationships: [], scenarios: [], scenarioGroups: [] },
       selection: null, rev: 0, saveStatus: "saved", viewing: null,
     });
     return { a, b, c };

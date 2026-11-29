@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, newColumn, newGroup, newIndex, newRelationship, newTable, newTableGroup } from "@/domain/factory";
+import { newColumn, newGroup, newIndex, newRelationship, newTable, newTableGroup } from "@/domain/factory";
 import type { DesignData } from "@/domain/types";
 import { buildDataDictionary, buildTableMarkdown, slug } from "./dataDictionary";
 
@@ -19,7 +19,8 @@ function design(): DesignData {
     tableGroups: [newTableGroup({ name: "Core", description: "Core tables" })],
     tables: [users, orders, empty],
     relationships: [newRelationship({ fromTableId: orders.id, fromColumnId: uid.id, toTableId: users.id, toColumnId: id.id, onDelete: "CASCADE", label: "places" })],
-    settings: { ...DEFAULT_SETTINGS },
+    scenarios: [],
+    scenarioGroups: [],
   };
 }
 

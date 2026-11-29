@@ -1,5 +1,5 @@
 import { allColumns, findColumn, indexName } from "@/domain/model";
-import type { Column, DesignData, DesignMeta, TableGroup, TableModel } from "@/domain/types";
+import type { Column, DesignData, DesignMeta, TableModel } from "@/domain/types";
 
 /** Marker line that identifies SQL written by this tool (see docs/SQL_COMMENT_PROTOCOL.md). */
 export const PROTOCOL_VERSION = 1;
@@ -24,8 +24,10 @@ export interface SqlExportOptions {
   columnDescriptions: boolean;
   /** Table colors. */
   colors: boolean;
-  /** Column groups and table groups (as structured comments). */
-  groups: boolean;
+  /** Column groups (as structured `-- @group` comments; off = columns are listed ungrouped). */
+  columnGroups: boolean;
+  /** Table groups (as structured `-- @tablegroup` comments; off = tables are listed ungrouped). */
+  tableGroups: boolean;
   /** Allowed values of enum columns, written as real SQL (MySQL `ENUM(...)`, otherwise `CHECK (col IN (...))`). */
   enumValues: boolean;
   /** The "logical view" flag of each column. */
@@ -46,7 +48,8 @@ export const ALL_EXPORT_OPTIONS: SqlExportOptions = {
   tableDescriptions: true,
   columnDescriptions: true,
   colors: true,
-  groups: true,
+  columnGroups: true,
+  tableGroups: true,
   enumValues: true,
   logicalFlags: true,
   relationshipLabels: true,
@@ -65,7 +68,7 @@ export const DEFAULT_EXPORT_OPTIONS: SqlExportOptions = {
 
 /** Options for a bare schema: no design information at all, no comments (enum values stay: they are real constraints). */
 export const PLAIN_EXPORT_OPTIONS: Omit<SqlExportOptions, "dialect"> = {
-  designInfo: false, tableDescriptions: false, columnDescriptions: false, colors: false, groups: false,
+  designInfo: false, tableDescriptions: false, columnDescriptions: false, colors: false, columnGroups: false, tableGroups: false,
   enumValues: true, logicalFlags: false, relationshipLabels: false, nativeComments: false, indexes: true, foreignKeys: true,
 };
 
@@ -186,7 +189,7 @@ function tableSql(t: TableModel, o: SqlExportOptions): string {
 
   for (const item of t.items) {
     if (item.kind === "column") { ungrouped(item); continue; }
-    if (!o.groups) { item.columns.forEach(ungrouped); continue; }
+    if (!o.columnGroups) { item.columns.forEach(ungrouped); continue; }
     block++;
     open = false;
     const head = [
@@ -269,7 +272,7 @@ export function exportSql(
 ): string {
   const o: SqlExportOptions = { ...ALL_EXPORT_OPTIONS, ...options };
   const d = o.dialect;
-  const hasProtocol = o.designInfo || o.tableDescriptions || o.columnDescriptions || o.colors || o.groups || o.logicalFlags || o.relationshipLabels;
+  const hasProtocol = o.designInfo || o.tableDescriptions || o.columnDescriptions || o.colors || o.columnGroups || o.tableGroups || o.logicalFlags || o.relationshipLabels;
   // The file is a list of blocks separated by two empty lines.
   const blocks: string[][] = [];
   const top: string[] = [];
@@ -288,7 +291,7 @@ export function exportSql(
   const only = extra.onlyTableId ? data.tables.find((t) => t.id === extra.onlyTableId) : undefined;
   if (only) data = { ...data, tables: [only], tableGroups: [], relationships: data.relationships.filter((r) => r.fromTableId === only.id) };
   const tableBlock = (t: TableModel) => [tableSql(t, o), ...(o.indexes ? indexSql(t, o) : []), ...nativeCommentSql(t, o)].join("\n").split("\n");
-  if (o.groups && data.tableGroups.length) {
+  if (o.tableGroups && data.tableGroups.length) {
     // Each table group is a header (`-- @tablegroup Name` + description) followed by its tables, then a separator line.
     // Tables belong to the group above them; tables without a group come last, after the final separator.
     for (const g of data.tableGroups) {

@@ -11,6 +11,7 @@ describe("remembered view options (database)", async () => {
   const { designRepository } = await import("./designRepository");
   const { versionRepository } = await import("./versionRepository");
   const { newTable, newColumn, newGroup } = await import("@/domain/factory");
+  const { DEFAULT_VIEW_OPTIONS } = await import("@/domain/viewOptions");
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it("null until set; merges patches; ignores junk; survives a new connection's read", () => {
@@ -18,12 +19,15 @@ describe("remembered view options (database)", async () => {
     const a = settingsRepository.setViewOptions({ showGrid: false });
     expect(a).toMatchObject({ showGrid: false, viewMode: "full", panelOpen: true });
     settingsRepository.setViewOptions({ viewMode: "logical", panelOpen: false, showLabels: "yes", bogus: 1 });
-    expect(settingsRepository.getViewOptions()).toEqual({
-      viewMode: "logical", showGrid: false, showLabels: true, showMarkers: true, showAttributes: true, showDescriptions: true, hideGroups: false, panelOpen: false, undoLimit: 50,
+    expect(settingsRepository.getViewOptions()).toEqual({ ...DEFAULT_VIEW_OPTIONS, viewMode: "logical", showGrid: false, panelOpen: false });
+    // rendering settings are software-wide as well, validated and clamped
+    settingsRepository.setViewOptions({ cornerRadius: 99, lineColor: "red", defaultTableColor: "#ef4444", logicalMandatory: ["pk", "nope", "pk", "nn"], labelDirection: "child-to-parent" });
+    expect(settingsRepository.getViewOptions()).toMatchObject({
+      cornerRadius: 30, lineColor: DEFAULT_VIEW_OPTIONS.lineColor, defaultTableColor: "#ef4444", logicalMandatory: ["pk", "nn"], labelDirection: "child-to-parent", showGrid: false,
     });
   });
 
-  it("view options and collapsed groups do not count as a modification of a version", () => {
+  it("collapsed groups and legacy settings blocks do not count as a modification of a version", () => {
     const d = designRepository.create({ name: "D" });
     const g = newGroup({ name: "G", columns: [newColumn({ name: "a" })] });
     designRepository.update(d.id, { data: { ...d.data, tables: [newTable({ name: "t", items: [g] })] } });
@@ -31,8 +35,7 @@ describe("remembered view options (database)", async () => {
     expect(versionRepository.info(d.id).changedSinceVersion).toBe(false);
 
     const cur = designRepository.get(d.id)!;
-    cur.data.settings.showGrid = false;
-    cur.data.settings.viewMode = "logical";
+    (cur.data as unknown as { settings: unknown }).settings = { showGrid: false, cornerRadius: 2 }; // as rows written by older versions
     (cur.data.tables[0].items[0] as ReturnType<typeof newGroup>).collapsed = true;
     designRepository.update(d.id, { data: cur.data });
     expect(versionRepository.info(d.id).changedSinceVersion).toBe(false);

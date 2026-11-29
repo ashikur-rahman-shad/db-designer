@@ -31,14 +31,16 @@ molecules are prop-driven; organisms/templates may use the store.
   *column* groups that live inside `table.items`. Deleting a group clears `groupId` on its tables; on import dangling ids are dropped.
 - `relationships[]` – a foreign key `from` (child column) → `to` (parent column), with `onDelete`, `onUpdate`, `label`, `bend`.
   The "FK" flag of a column is *derived* from the existence of a relationship, so it can never be inconsistent.
-- `settings` – view mode and line/grid rendering options.
+- No `settings`: diagram settings (`DesignSettings`) are application-wide, held in the store as `settings` (beside `data`)
+  and passed explicitly to layout / routing / exports (`tableLayout(…, settings)`, `tableBoxes(…, settings)`,
+  `routeRelationship(…, settings)`, `buildSvg`, `buildDrawioXml`, `exportJson`; defaults when omitted).
 
 SQLite tables:
-- `app_settings(key, value JSON, updated_at)` – per-user preferences; currently the remembered **view options** (`viewOptions`:
-  view mode, grid, labels, markers, attributes, descriptions, panel open). `server/settingsRepository.ts`, `GET/PUT /api/settings/view`.
-  The editor page passes them to `EditorTemplate`, whose `load()` applies them over the design's own settings (seeded from the design the very first time);
+- `app_settings(key, value JSON, updated_at)` – software-wide preferences; currently the **diagram settings** (`viewOptions`:
+  every `DesignSettings` field — view toggles *and* rendering settings — plus panels and undo limit; `domain/viewOptions.ts`). `server/settingsRepository.ts`, `GET/PUT /api/settings/view`.
+  The editor page passes them to `EditorTemplate`, whose `load()` puts them in the store's `settings` (defaults if none are stored yet);
   a store subscription saves changes (debounced). Group collapse is session state: `load()` collapses every column group and
-  `transient()` store updates (view options, collapse) never bump `rev`.
+  `transient()` store updates (diagram settings, collapse) never bump `rev`; `comparableContent()` ignores the `settings` block that rows from older versions may still contain (`normalizeDesignData` drops it on read).
 - `designs(id, name, short_description, long_description, data JSON, created_at, updated_at)` – the **latest edit state**; autosave overwrites it.
 - `design_versions(id, design_id → designs ON DELETE CASCADE, version, note, name, short_description, long_description, data JSON, created_at, UNIQUE(design_id, version))`
   – immutable snapshots. `version = MAX(version) + 1` per design, computed inside a transaction (`server/versionRepository.ts`).
@@ -53,7 +55,7 @@ The whole diagram is stored as one JSON document (`data`); the list page reads o
 
 ## Grid and layout (`domain/layout.ts`)
 Unit = 10px (`GRID`). Header = 40, row = 30, group header = 30, widths are multiples of 10, positions are snapped on move/import.
-`layoutTable(table, opts)` (use `tableLayout(data, table)` to get settings + foreign keys from the design) returns each row's offset and an `anchorY` per column; collapsed groups and hidden (logical view) columns
+`layoutTable(table, opts)` (use `tableLayout(data, table, extra, settings)` to get the foreign keys from the design) returns each row's offset and an `anchorY` per column; collapsed groups and hidden (logical view) columns
 anchor their lines to the group header / table header, so lines never point into empty space.
 
 `layoutTable` is the single source of truth for the tabular layout: column widths (from content, or the fixed width),
@@ -108,7 +110,7 @@ Viewport (pan/zoom) and selection are not persisted.
 - SQL: see `SQL_COMMENT_PROTOCOL.md`. Export emits `CREATE TABLE`s, then `ALTER TABLE ADD FOREIGN KEY`s (order-independent, cycle-safe).
   Import uses a small tokenizer + recursive parser that keeps comments in the token stream so tags bind to the next element.
 - JSON protocol: `docs/JSON_PROTOCOL.md` is the normative description; `lib/jsonValidate.ts` implements its consistency rules and `lib/jsonProtocol.test.ts` parses the document's own example and checks the documented defaults / importer behaviour against the code.
-- JSON (`lib/json.ts`): `{ format: "dbdesigner", version: 1, design, settings, tables[] (with x,y,width,height), relationships[] (with route.points, sides, cornerRadius) }`.
+- JSON (`lib/json.ts`): `{ format: "dbdesigner", version: 1, design, tableGroups[], tables[] (with x,y,width,height), relationships[] (with route.points, sides), scenarios[] (with groupId), scenarioGroups[] }` — no settings.
   Route data is informational on export; on import routes are recomputed from `bend` and table positions.
 
 ## Data dictionary

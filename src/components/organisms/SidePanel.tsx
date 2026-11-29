@@ -6,6 +6,9 @@ import { ColumnPropertiesPanel } from "./ColumnPropertiesPanel";
 import { GroupPropertiesPanel } from "./GroupPropertiesPanel";
 import { MultiTablePanel } from "./MultiTablePanel";
 import { RelationshipPanel } from "./RelationshipPanel";
+import { ScenarioGroupPropertiesPanel } from "./ScenarioGroupPropertiesPanel";
+import { ScenarioPropertiesPanel } from "./ScenarioPropertiesPanel";
+import { Button } from "../atoms/Button";
 import { TablePropertiesPanel } from "./TablePropertiesPanel";
 
 export function SidePanel() {
@@ -22,6 +25,9 @@ export function SidePanel() {
   const column = selection?.type === "column" ? findColumn(partTable, selection.id) : undefined;
   const group = selection?.type === "group" ? partTable?.items.find((i) => i.kind === "group" && i.id === selection.id) : undefined;
   const rel = selection?.type === "relationship" ? data.relationships.find((r) => r.id === selection.id) : undefined;
+  const scenario = selection?.type === "scenario" ? data.scenarios.find((x) => x.id === selection.id) : undefined;
+  const scenarioGroup = selection?.type === "scenarioGroup" ? data.scenarioGroups.find((x) => x.id === selection.id) : undefined;
+  const scenarios = [...(data.scenarios ?? [])].sort((a, b) => a.number - b.number);
 
   return (
     <aside aria-label="Properties panel" className="scroll-thin w-96 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-3">
@@ -29,7 +35,7 @@ export function SidePanel() {
         <h2 className="text-sm font-bold">Properties</h2>
         <IconButton className="ml-auto" onClick={() => useEditor.getState().setPanelOpen(false)} title="Hide Properties panel (Ctrl/⌘+B)" aria-label="Hide Properties panel">✕</IconButton>
       </div>
-      {viewing && (table || rel || column || group || multi.length > 1) && (
+      {viewing && (table || rel || column || group || scenario || scenarioGroup || multi.length > 1) && (
         <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800">Version {viewing.version} is read-only.</p>
       )}
       {multi.length > 1 ? (
@@ -43,6 +49,10 @@ export function SidePanel() {
         <fieldset disabled={!!viewing} className="contents"><GroupPropertiesPanel key={group.id} table={partTable} group={group} /></fieldset>
       ) : rel ? (
         <fieldset disabled={!!viewing} className="contents"><RelationshipPanel key={rel.id} rel={rel} /></fieldset>
+      ) : scenario ? (
+        <fieldset disabled={!!viewing} className="contents"><ScenarioPropertiesPanel key={scenario.id} sc={scenario} /></fieldset>
+      ) : scenarioGroup ? (
+        <fieldset disabled={!!viewing} className="contents"><ScenarioGroupPropertiesPanel key={scenarioGroup.id} group={scenarioGroup} /></fieldset>
       ) : (
         <div>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Tables ({data.tables.length})</h3>
@@ -61,7 +71,32 @@ export function SidePanel() {
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-xs text-slate-400">Select a table or a relationship line on the canvas to edit it.</p>
+          <div className="mb-2 mt-5 flex items-center">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Scenarios ({scenarios.length})</h3>
+            <Button
+              size="sm" className="ml-auto" disabled={!!viewing}
+              onClick={() => { const id = useEditor.getState().addScenario(); select({ type: "scenario", id }); }}
+            >+ Scenario</Button>
+            <Button
+              size="sm" className="ml-1" disabled={!!viewing}
+              onClick={() => { const id = useEditor.getState().addScenarioGroup(); select({ type: "scenarioGroup", id }); }}
+            >+ Group</Button>
+          </div>
+          <ul className="space-y-1">
+            {scenarios.map((sc) => (
+              <li key={sc.id}>
+                <button
+                  type="button" onClick={() => select({ type: "scenario", id: sc.id })}
+                  className="flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-slate-100"
+                >
+                  <span className="mono shrink-0 font-semibold text-emerald-800">#{sc.number}</span>
+                  <span className={sc.name ? "" : "italic text-slate-400"}>{sc.name || "untitled"}</span>
+                  {sc.groupId && <span className="ml-auto truncate text-xs text-slate-400">{data.scenarioGroups.find((g) => g.id === sc.groupId)?.name}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 text-xs text-slate-400">Select a table, a relationship line or a scenario to edit it.</p>
         </div>
       )}
     </aside>

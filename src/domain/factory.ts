@@ -1,4 +1,4 @@
-import type { Column, ColumnGroup, DesignData, DesignSettings, Relationship, TableGroup, TableIndex, TableModel } from "./types";
+import type { Column, ColumnGroup, DesignData, DesignSettings, DummyRow, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableModel } from "./types";
 
 export const GRID = 10;
 export const snap = (v: number, g = GRID) => Math.round(v / g) * g;
@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: DesignSettings = {
   showDescriptions: true,
   hideGroups: false,
   defaultTableColor: "#3b82f6",
+  animations: true,
 };
 
 export const TABLE_COLORS = [
@@ -72,8 +73,80 @@ export function newTable(partial: Partial<TableModel> = {}): TableModel {
     autoWidth: true,
     items: [newColumn({ name: "id", dataType: "INTEGER", primaryKey: true, notNull: true, autoIncrement: true })],
     indexes: [],
+    dummyRows: [],
     ...partial,
   };
+}
+
+export function newDummyRow(partial: Partial<DummyRow> = {}): DummyRow {
+  return { id: uid("row"), txNo: null, subTxNo: null, name: "", description: "", action: "create", where: "", values: {}, ...partial };
+}
+
+export function newScenario(partial: Partial<Scenario> = {}): Scenario {
+  return { id: uid("scn"), number: 1, name: "", description: "", transactionNos: [], groupId: null, ...partial };
+}
+
+export function newScenarioGroup(partial: Partial<ScenarioGroup> = {}): ScenarioGroup {
+  return { id: uid("sgr"), name: "", description: "", ...partial };
+}
+
+/** A whole, non-negative number or null (anything else). */
+const intOrNull = (v: unknown): number | null =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null;
+
+export function normalizeDummyRows(raw: unknown, colIds: Set<string>): DummyRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r) => {
+    if (!r || typeof r !== "object") return [];
+    const o = r as Record<string, unknown>;
+    const values: Record<string, string> = {};
+    if (o.values && typeof o.values === "object") {
+      for (const [k, v] of Object.entries(o.values as Record<string, unknown>)) {
+        if (colIds.has(k) && v !== null && v !== undefined && v !== "") values[k] = String(v);
+      }
+    }
+    return [{
+      id: typeof o.id === "string" && o.id ? o.id : uid("row"),
+      txNo: intOrNull(o.txNo),
+      subTxNo: intOrNull(o.subTxNo),
+      name: typeof o.name === "string" ? o.name : "",
+      description: typeof o.description === "string" ? o.description : "",
+      action: o.action === "update" || o.action === "delete" ? o.action : "create",
+      where: typeof o.where === "string" ? o.where : "",
+      values,
+    }];
+  });
+}
+
+export function normalizeScenarioGroups(raw: unknown): ScenarioGroup[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  return raw.flatMap((r) => {
+    if (!r || typeof r !== "object") return [];
+    const o = r as Record<string, unknown>;
+    let id = typeof o.id === "string" && o.id ? o.id : uid("sgr");
+    if (seen.has(id)) id = uid("sgr");
+    seen.add(id);
+    return [{ id, name: typeof o.name === "string" ? o.name : "", description: typeof o.description === "string" ? o.description : "" }];
+  });
+}
+
+/** Scenarios; a `groupId` that names no group in `groupIds` becomes null. */
+export function normalizeScenarios(raw: unknown, groupIds: Set<string> = new Set()): Scenario[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r, i) => {
+    if (!r || typeof r !== "object") return [];
+    const o = r as Record<string, unknown>;
+    const nos = Array.isArray(o.transactionNos) ? o.transactionNos.map(intOrNull).filter((n): n is number => n !== null) : [];
+    return [{
+      id: typeof o.id === "string" && o.id ? o.id : uid("scn"),
+      number: intOrNull(o.number) ?? i + 1,
+      name: typeof o.name === "string" ? o.name : "",
+      description: typeof o.description === "string" ? o.description : "",
+      transactionNos: [...new Set(nos)].sort((a, b) => a - b),
+      groupId: typeof o.groupId === "string" && groupIds.has(o.groupId) ? o.groupId : null,
+    }];
+  });
 }
 
 export function newRelationship(partial: Partial<Relationship> & Pick<Relationship, "fromTableId" | "fromColumnId" | "toTableId" | "toColumnId">): Relationship {
@@ -81,17 +154,14 @@ export function newRelationship(partial: Partial<Relationship> & Pick<Relationsh
 }
 
 export function emptyDesignData(): DesignData {
-  return { tableGroups: [], tables: [], relationships: [], settings: { ...DEFAULT_SETTINGS } };
+  return { tableGroups: [], tables: [], relationships: [], scenarios: [], scenarioGroups: [] };
 }
 
-/** Normalise unknown JSON into a complete DesignData (fills defaults, snaps to grid). */
+/**
+ * Normalise unknown JSON into a complete DesignData (fills defaults, snaps to grid).
+ * Anything else (e.g. a `settings` block from older files / rows) is dropped: settings are application-wide.
+ */
 export function normalizeDesignData(raw: Partial<DesignData> | undefined): DesignData {
-  const settings = { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) };
-  const validProps: string[] = ["pk", "fk", "nn", "uq", "ai"];
-  if (settings.labelDirection !== "parent-to-child" && settings.labelDirection !== "child-to-parent") settings.labelDirection = DEFAULT_SETTINGS.labelDirection;
-  settings.logicalMandatory = Array.isArray(settings.logicalMandatory)
-    ? settings.logicalMandatory.filter((p, i, a) => validProps.includes(p) && a.indexOf(p) === i)
-    : [...DEFAULT_SETTINGS.logicalMandatory];
   const tableGroups = (raw?.tableGroups ?? []).map((g) => ({ ...newTableGroup(), ...g }));
   const groupIds = new Set(tableGroups.map((g) => g.id));
   const tables = (raw?.tables ?? []).map((t) => ({
@@ -112,6 +182,7 @@ export function normalizeDesignData(raw: Partial<DesignData> | undefined): Desig
   const rawIndexes = new Map((raw?.tables ?? []).map((t) => [t.id, t.indexes]));
   for (const t of tables) {
     const colIds = new Set(t.items.flatMap((it) => (it.kind === "group" ? it.columns : [it]).map((c) => c.id)));
+    t.dummyRows = normalizeDummyRows((raw?.tables ?? []).find((r) => r.id === t.id)?.dummyRows, colIds);
     const list = rawIndexes.get(t.id);
     if (!Array.isArray(list)) continue;
     for (const ix of list) {
@@ -130,5 +201,7 @@ export function normalizeDesignData(raw: Partial<DesignData> | undefined): Desig
         : null;
     return rel;
   });
-  return { tableGroups, tables, relationships, settings };
+  const scenarioGroups = normalizeScenarioGroups(raw?.scenarioGroups);
+  const scenarios = normalizeScenarios(raw?.scenarios, new Set(scenarioGroups.map((g) => g.id)));
+  return { tableGroups, tables, relationships, scenarios, scenarioGroups };
 }

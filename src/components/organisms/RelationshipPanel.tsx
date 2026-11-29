@@ -9,10 +9,11 @@ import { Field } from "../molecules/Field";
 
 export function RelationshipPanel({ rel }: { rel: Relationship }) {
   const data = useEditor((s) => s.data);
+  const settings = useEditor((s) => s.settings);
   const st = useEditor.getState();
   const from = data.tables.find((t) => t.id === rel.fromTableId);
   const to = data.tables.find((t) => t.id === rel.toTableId);
-  const effective = rel.labelDirection ?? data.settings.labelDirection;
+  const effective = rel.labelDirection ?? settings.labelDirection;
   const label = (t: typeof from, colId: string) => `${t?.name ?? "?"}.${findColumn(t, colId)?.name ?? "?"}`;
 
   return (
@@ -38,7 +39,7 @@ export function RelationshipPanel({ rel }: { rel: Relationship }) {
             value={rel.labelDirection ?? ""}
             onChange={(e) => st.updateRelationship(rel.id, { labelDirection: (e.target.value || undefined) as LabelDirection | undefined })}
           >
-            <option value="">Design default ({data.settings.labelDirection === "child-to-parent" ? "child to parent" : "parent to child"})</option>
+            <option value="">Default ({settings.labelDirection === "child-to-parent" ? "child to parent" : "parent to child"})</option>
             <option value="parent-to-child">{to?.name ?? "parent"} → {from?.name ?? "child"} (parent to child)</option>
             <option value="child-to-parent">{from?.name ?? "child"} → {to?.name ?? "parent"} (child to parent)</option>
           </SelectInput>

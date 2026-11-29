@@ -1,15 +1,21 @@
-import type { DesignSettings } from "./types";
+import { DEFAULT_SETTINGS } from "./factory";
+import { LOGICAL_PROPS, type DesignSettings, type LogicalProp } from "./types";
 
 /**
- * View options are a *user* preference (remembered in the database for every diagram), as opposed to
- * the per-design rendering settings (corner radius, line color, ...).
+ * Diagram settings are application-wide (one set, stored in the database, applied to every diagram) and are never
+ * part of a design or its JSON: view toggles as well as rendering settings (corner radius, line color, ...).
  */
-export const VIEW_SETTING_KEYS = ["viewMode", "showGrid", "showLabels", "showMarkers", "showAttributes", "showDescriptions", "hideGroups"] as const;
+export const VIEW_SETTING_KEYS = [
+  "viewMode", "showGrid", "showLabels", "showMarkers", "showAttributes", "showDescriptions", "hideGroups",
+  "logicalMandatory", "cornerRadius", "lineWidth", "lineColor", "stubLength", "labelDirection", "defaultTableColor", "animations",
+] as const satisfies readonly (keyof DesignSettings)[];
 export type ViewSettingKey = (typeof VIEW_SETTING_KEYS)[number];
 
 export type ViewOptions = Pick<DesignSettings, ViewSettingKey> & {
   /** Whether the Properties panel is visible. */
   panelOpen: boolean;
+  /** Whether the Scenarios panel (left) is visible. */
+  scenarioPanelOpen: boolean;
   /** How many editing steps can be undone (0 = undo / redo off). */
   undoLimit: number;
 };
@@ -18,21 +24,36 @@ export const DEFAULT_UNDO_LIMIT = 50;
 export const MAX_UNDO_LIMIT = 500;
 
 export const DEFAULT_VIEW_OPTIONS: ViewOptions = {
-  viewMode: "full",
-  showGrid: true,
-  showLabels: true,
-  showMarkers: true,
-  showAttributes: true,
-  showDescriptions: true,
-  hideGroups: false,
+  viewMode: DEFAULT_SETTINGS.viewMode,
+  showGrid: DEFAULT_SETTINGS.showGrid,
+  showLabels: DEFAULT_SETTINGS.showLabels,
+  showMarkers: DEFAULT_SETTINGS.showMarkers,
+  showAttributes: DEFAULT_SETTINGS.showAttributes,
+  showDescriptions: DEFAULT_SETTINGS.showDescriptions,
+  hideGroups: DEFAULT_SETTINGS.hideGroups,
+  logicalMandatory: [...DEFAULT_SETTINGS.logicalMandatory],
+  cornerRadius: DEFAULT_SETTINGS.cornerRadius,
+  lineWidth: DEFAULT_SETTINGS.lineWidth,
+  lineColor: DEFAULT_SETTINGS.lineColor,
+  stubLength: DEFAULT_SETTINGS.stubLength,
+  labelDirection: DEFAULT_SETTINGS.labelDirection,
+  defaultTableColor: DEFAULT_SETTINGS.defaultTableColor,
+  animations: DEFAULT_SETTINGS.animations,
   panelOpen: true,
+  scenarioPanelOpen: false,
   undoLimit: DEFAULT_UNDO_LIMIT,
 };
+
+const LOGICAL_KEYS = new Set<string>(LOGICAL_PROPS.map((p) => p.key));
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /** Merge unknown input over `base`, keeping only valid values of the right type. */
 export function normalizeViewOptions(raw: unknown, base: ViewOptions = DEFAULT_VIEW_OPTIONS): ViewOptions {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const bool = (k: keyof ViewOptions) => (typeof r[k] === "boolean" ? (r[k] as boolean) : (base[k] as boolean));
+  const num = (k: keyof ViewOptions, min: number, max: number) =>
+    typeof r[k] === "number" && Number.isFinite(r[k]) ? Math.min(max, Math.max(min, r[k] as number)) : (base[k] as number);
+  const color = (k: keyof ViewOptions) => (typeof r[k] === "string" && HEX.test(r[k] as string) ? (r[k] as string) : (base[k] as string));
   return {
     viewMode: r.viewMode === "logical" || r.viewMode === "full" ? r.viewMode : base.viewMode,
     showGrid: bool("showGrid"),
@@ -41,13 +62,35 @@ export function normalizeViewOptions(raw: unknown, base: ViewOptions = DEFAULT_V
     showAttributes: bool("showAttributes"),
     showDescriptions: bool("showDescriptions"),
     hideGroups: bool("hideGroups"),
+    logicalMandatory: Array.isArray(r.logicalMandatory)
+      ? [...new Set(r.logicalMandatory.filter((k): k is LogicalProp => typeof k === "string" && LOGICAL_KEYS.has(k)))]
+      : [...base.logicalMandatory],
+    cornerRadius: num("cornerRadius", 0, 30),
+    lineWidth: num("lineWidth", 1, 5),
+    lineColor: color("lineColor"),
+    stubLength: num("stubLength", 10, 60),
+    labelDirection: r.labelDirection === "parent-to-child" || r.labelDirection === "child-to-parent" ? r.labelDirection : base.labelDirection,
+    defaultTableColor: color("defaultTableColor"),
+    animations: bool("animations"),
     panelOpen: bool("panelOpen"),
+    scenarioPanelOpen: bool("scenarioPanelOpen"),
     undoLimit: typeof r.undoLimit === "number" && Number.isFinite(r.undoLimit) ? Math.min(MAX_UNDO_LIMIT, Math.max(0, Math.round(r.undoLimit))) : base.undoLimit,
   };
 }
 
+/** Compile-time guarantee that every diagram setting is application-wide (fails to build if a key is missing above). */
+const _everySettingIsGlobal: Exclude<keyof DesignSettings, ViewSettingKey> extends never ? true : never = true;
+void _everySettingIsGlobal;
+
+/** The diagram settings part of the stored options. */
+export const settingsOf = (vo: ViewOptions): DesignSettings =>
+  Object.fromEntries(VIEW_SETTING_KEYS.map((k) => [k, vo[k]])) as unknown as DesignSettings;
+
 export const pickViewSettings = (s: Partial<DesignSettings>): Partial<Pick<DesignSettings, ViewSettingKey>> =>
   Object.fromEntries(VIEW_SETTING_KEYS.filter((k) => k in s).map((k) => [k, s[k]])) as Partial<Pick<DesignSettings, ViewSettingKey>>;
 
+const sameValue = (a: unknown, b: unknown) =>
+  Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b;
+
 export const sameViewOptions = (a: ViewOptions, b: ViewOptions) =>
-  a.panelOpen === b.panelOpen && a.undoLimit === b.undoLimit && VIEW_SETTING_KEYS.every((k) => a[k] === b[k]);
+  a.panelOpen === b.panelOpen && a.scenarioPanelOpen === b.scenarioPanelOpen && a.undoLimit === b.undoLimit && VIEW_SETTING_KEYS.every((k) => sameValue(a[k], b[k]));

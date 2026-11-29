@@ -12,7 +12,7 @@ It is the richest format: it keeps everything — structure, documentation, diag
 
 1. **Return the complete JSON document**, valid JSON (no comments, no trailing commas), unless told otherwise.
 2. **Never change existing `id` values.** Everything is connected by ids. Renaming a table or column means changing `name`, not `id`.
-3. **New things need new, unique ids** — any string, by convention `tbl_…`, `col_…`, `grp_…` (column group), `tg_…` (table group), `rel_…` (e.g. `col_orders_status`).
+3. **New things need new, unique ids** — any string, by convention `tbl_…`, `col_…`, `grp_…` (column group), `tg_…` (table group), `rel_…`, `row_…` (dummy row), `scn_…` (scenario), `sgr_…` (scenario group) (e.g. `col_orders_status`).
 4. **A foreign key is a relationship, not a column flag.** There is no `foreignKey` property. A column *is* a foreign key when a
    `relationships[]` entry has it as `fromColumnId`. To add or remove a foreign key, add or remove that entry.
 5. **Keep references valid.** The importer does **not** reject a broken reference; it silently drops it from the diagram and the SQL.
@@ -32,7 +32,12 @@ A **design** is one database schema drawn as an ER diagram:
 - **Tables** have columns. Columns can be organised into **column groups** (collapsible sections *inside* one table, e.g. "Audit"), or sit directly in the table.
 - **Tables can themselves be clustered** into **table groups** (named "subject areas", e.g. "Customers", "Sales"). A table belongs to at most one.
 - **Relationships** are foreign keys: a *child* column (`from`) references a *parent* column (`to`).
-- Everything carries **documentation**: the design, every table group, table, column group and column has a `description`.
+- Tables can carry hand-written **dummy rows** (sample data). Each row is a numbered step of a **transaction**
+  (`txNo`, then `subTxNo` for the order inside it) and can say what it does (`name`, `description`).
+- **Scenarios** are numbered stories made of transactions (a list of `txNo`s): replaying their dummy rows in order shows
+  what the system writes, table by table. Scenarios can be put in **scenario groups** (a title and a description; a
+  scenario is in at most one group).
+- Everything carries **documentation**: the design, every table group, table, column group, column, scenario and scenario group has a `description`.
 - The JSON also stores **how it is drawn**: table positions, widths, colours, line shape and label positions.
 
 ### How to read a design to understand its purpose
@@ -43,8 +48,7 @@ Read in this order — the documentation fields are where the intent lives:
 2. `tableGroups[]` (`name`, `description`) — the business areas; `tables[].groupId` says which table belongs to which.
 3. `tables[]` — `name` + `description`, then the `items` (columns). Column `description`, `enumValues` (the allowed vocabulary), `defaultValue` and `check` explain rules.
 4. `relationships[]` — how the tables connect; `label` is a human phrase for the link (e.g. `"places"`: a user *places* orders). Direction: `from` (child, holds the FK) → `to` (parent).
-5. `settings` — diagram appearance only; it says nothing about the business meaning.
-
+5. `scenarioGroups[]` and `scenarios[]` — the business stories; follow a scenario's `transactionNos` into the tables' `dummyRows` (sorted by `txNo`, then `subTxNo`) to see each step.
 Order of `items` is the intended column order. Primary keys (`primaryKey: true`) identify rows; `unique`, `notNull`, `autoIncrement` (identity) describe constraints.
 
 ---
@@ -56,10 +60,11 @@ Order of `items` is the intended column order. Primary keys (`primaryKey: true`)
   "format": "dbdesigner",          // REQUIRED. Must be exactly this, or the import is rejected.
   "version": 1,                    // informational (not checked on import)
   "design":   { name, shortDescription, longDescription },
-  "settings": { ... },             // optional; missing keys get defaults
   "tableGroups":   [ ... ],        // optional (default: none)
   "tables":        [ ... ],        // optional (default: none)
-  "relationships": [ ... ]         // optional (default: none)
+  "relationships": [ ... ],        // optional (default: none)
+  "scenarios":     [ ... ],        // optional (default: none)
+  "scenarioGroups":[ ... ]         // optional (default: none)
 }
 ```
 
@@ -102,6 +107,7 @@ Types: `string`, `number`, `boolean`, `null`. "Default" is what the importer use
 | `autoWidth` | boolean | `true` | `true`: width follows the content. `false`: use `width` |
 | `items` | array | `[]` | **Ordered** list of columns and column groups (see below) |
 | `indexes` | array | `[]` | Secondary indexes / composite unique constraints (see *Indexes* below) |
+| `dummyRows` | array | `[]` | Hand-written sample rows (see *Dummy data* below) |
 | `height` | number | – | *Export only; ignored on import.* Computed from the content |
 
 **Indexes.** Each entry of `indexes[]` is `{ "id": "idx_…", "name": "", "columnIds": ["col_a", "col_b"], "unique": false }`.
@@ -110,6 +116,20 @@ Types: `string`, `number`, `boolean`, `null`. "Default" is what the importer use
 (`idx_<table>_<columns>` / `uq_<table>_<columns>`). Ids must be unique like all other ids. Entries without valid columns are
 dropped on import; unknown column ids are removed from `columnIds`. **Composite primary key:** there is no separate object —
 set `primaryKey: true` (and `notNull: true`) on every key column; their order in `items` is the key order.
+
+**Dummy data.** Each entry of `dummyRows[]` is
+`{ "id": "row_…", "txNo": 3, "subTxNo": 1, "name": "Open account", "description": "…", "action": "create", "where": "", "values": { "<columnId>": "42" } }`.
+`name` and `description` are optional strings (default `""`): what the step is, shown in the Scenarios panel.
+`action` is what the step does to the table: `"create"` (insert a row; the default, also for unknown values),
+`"update"` or `"delete"`. `where` (string, default `""`) is for update / delete: **which row(s)**, as an SQL condition
+without the `WHERE` keyword, e.g. `id = 100`. Terms `column = value` joined by `AND` are understood: the tool replays
+the table's earlier rows (in step order) to show a record's state *before* an update or delete; without a usable `where`,
+the primary-key values of the row identify it. **An update row's `values` hold only the columns it sets** (a missing key
+= unchanged, not NULL); a delete row's `values` may stay empty.
+`txNo` (transaction no) and `subTxNo` (sub-transaction no) are whole numbers ≥ 0 or `null`, **chosen by the author**: every
+new piece of work gets the next transaction no; rows written together in one ACID transaction share the `txNo` and get
+increasing `subTxNo`s (the step order). A `(txNo, subTxNo)` pair should be used by one row in the whole design. `values`
+holds the cell text per column id; a missing key = `NULL` (for a create). Values of unknown columns are dropped on import.
 
 `items[]` mixes two kinds of entries, told apart by `kind`:
 
@@ -160,21 +180,35 @@ One entry = one **column pair**. A composite foreign key is several entries (the
 | `label` | string | `""` | Text drawn on the line, e.g. `"places"`. Free text (convention: a verb phrase read from parent to child) |
 | `bend` | integer | `0` | Moves the line's middle run sideways, in grid cells (10 px each). Pure layout |
 | `labelPos` | object \| null | `null` | `null` = automatic. Otherwise `{ "from": "start" \| "end", "distance": <px> }`: the label's centre sits `distance` px along the line from its start (the foreign-key table) or end (the referenced table). Pure layout. Invalid values become `null` |
-| `route` | object | – | *Export only; ignored on import.* `{fromSide, toSide, points[], cornerRadius}`: the computed orthogonal path |
+| `route` | object | – | *Export only; ignored on import.* `{fromSide, toSide, points[]}`: the computed orthogonal path (with the application's current settings) |
 
-### 3.5 `settings`
-
-All optional; missing keys get the defaults. Only the first group matters for the *design*; the rest is appearance.
+### 3.5 `scenarios[]` — stories made of transactions
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `logicalMandatory` | array of `"pk"\|"fk"\|"nn"\|"uq"\|"ai"` | `["pk","fk"]` | In the logical view, columns with any of these properties are shown even if their `logicalErd` is `false`. Invalid / duplicate entries are dropped |
-| `cornerRadius` | number | `10` | Radius of rounded line corners, px |
-| `lineWidth` | number | `1.5` | Line thickness |
-| `lineColor` | string | `"#64748b"` | Line colour |
-| `stubLength` | number | `20` | Straight stub (px) before a line may turn |
-| `defaultTableColor` | string | `"#3b82f6"` | Colour for new tables |
-| `viewMode`, `showGrid`, `showMarkers`, `showLabels`, `showAttributes`, `showDescriptions`, `hideGroups` | – | `"full"`, `true`… | **View options.** Each user's remembered view options override these whenever a diagram is opened, so editing them here has no lasting effect. Leave them alone |
+| `id` | string | random | Unique |
+| `number` | integer | position | **Unique** among the scenarios |
+| `name` | string | `""` | Short title |
+| `description` | string | `""` | What happens in the scenario |
+| `transactionNos` | integer[] | `[]` | The `txNo`s (of `dummyRows`) in the scenario; sorted, duplicates removed on import |
+| `groupId` | string \| null | `null` | The `scenarioGroups[].id` it belongs to (at most one group). An unknown id becomes `null` |
+
+### 3.5.1 `scenarioGroups[]` — titled sets of scenarios
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | random | Unique (a repeated id gets a new one on import) |
+| `name` | string | `""` | The group's title |
+| `description` | string | `""` | What its scenarios have in common |
+
+A group lists no members itself: its scenarios are the ones whose `groupId` is its `id`.
+
+### 3.6 No `settings`
+
+A design file carries **no diagram settings**. Line style, colours, label direction, the view toggles and the
+*mandatory logical column properties* (`pk`/`fk`/… always shown in the logical view) are **application-wide**: one set for
+the whole app, stored in the application and never in a design or its JSON. A design looks the same as every other design
+on the same installation. A `settings` block in a file from an older version is ignored on import; don't write one.
 
 ---
 
@@ -182,7 +216,7 @@ All optional; missing keys get the defaults. Only the first group matters for th
 
 These are the invariants the tool relies on (checked by `validateDesignData` in `src/lib/jsonValidate.ts`).
 
-- **Ids are unique** across tables, column groups, columns, table groups and relationships (use one namespace — don't reuse an id for anything).
+- **Ids are unique** across tables, column groups, columns, table groups, relationships, indexes, dummy rows, scenarios and scenario groups (use one namespace — don't reuse an id for anything).
 - **Every relationship resolves:** `fromTableId` is a table, `fromColumnId` is a column *of that table* (inside an `items` column or a group's `columns`); likewise for `toTableId` / `toColumnId`. Otherwise the relationship is silently ignored.
 - **Table names are unique; column names are unique within their table; table-group names are unique** (case-insensitive). SQL identifiers: letters, digits, underscore, not starting with a digit.
 - **`tables[].groupId` is `null` or the `id` of an existing table group.**
@@ -190,6 +224,8 @@ These are the invariants the tool relies on (checked by `validateDesignData` in 
 - **Primary-key columns should have `notNull: true`.**
 - A column should be the foreign key of **at most one** relationship.
 - Column groups hold columns only (no nesting). A column lives either at the top level of `items` or inside exactly one group.
+- **Scenario numbers are unique.** A scenario's `groupId` is `null` or the `id` of an existing scenario group.
+- A `(txNo, subTxNo)` pair is used by **at most one dummy row** in the whole design, and every dummy row has both numbers.
 
 ---
 
@@ -198,11 +234,12 @@ These are the invariants the tool relies on (checked by `validateDesignData` in 
 - `format` ≠ `"dbdesigner"` → rejected ("Not a DB Designer JSON file"). Everything else is accepted.
 - **Missing fields get defaults** (tables above). Missing `items` = a table with no columns.
 - `x`, `y`, `width` are snapped to the 10 px grid; `width` has a minimum of 160.
-- A `groupId` that matches no table group becomes `null`. An invalid `labelPos` becomes `null`. `logicalMandatory` is cleaned.
+- A `groupId` that matches no table group becomes `null`; the same for a scenario's `groupId` and the scenario groups. An invalid `labelPos` becomes `null`. `logicalMandatory` is cleaned.
+- Scenario `transactionNos` are sorted and de-duplicated; a scenario-group `id` used twice gets a new id for the second group.
 - **Not repaired:** duplicate ids, relationships pointing at missing tables/columns, duplicate names. They are kept in the data and
   cause silent loss or odd behaviour. This is why [§9](#9-validation-checklist) exists.
 - `height` and `route` are dropped (recomputed, never stored). Other unknown keys on objects are carried along but meaningless — don't add any.
-- **Import in the editor replaces the current design's content** (tables, relationships, groups, and the name / descriptions if the file has them). It keeps the design's identity and its **version history**, and the change becomes the new "latest state"; use *Save version* to snapshot it.
+- **Import in the editor replaces the current design's content** (tables, relationships, groups, scenarios, scenario groups, and the name / descriptions if the file has them). It keeps the design's identity and its **version history**, and the change becomes the new "latest state"; use *Save version* to snapshot it.
 - Importing from the home page creates a **new design**.
 
 ---
@@ -227,7 +264,13 @@ Each recipe lists *every* place that must change.
 | **Move a column out of a group** | Remove it from the group's `columns`, add it to `items` at the wanted position |
 | **Add a table group** | Append to `tableGroups[]` (`id`, `name`, `description`), then set `groupId` on the tables that belong |
 | **Delete a table group** | Remove it from `tableGroups[]` and set `groupId` to `null` on its tables |
-| **Mark a column for the logical view** | `logicalErd: true` (PK/FK columns are shown anyway; see `settings.logicalMandatory`) |
+| **Add a dummy row (a step)** | Append to the table's `dummyRows`: new `id`, `txNo` (a new transaction gets the next free number), `subTxNo` (next step of that transaction), `name`, `description`, `action`, and `values` keyed by column id |
+| **Record an update / delete of an existing row** | A dummy row with `action: "update"` (or `"delete"`), `where` naming the row (`id = 100`), and for an update only the changed columns in `values`. Give it a later `txNo` / `subTxNo` than the row that created the record |
+| **Add a scenario** | Append to `scenarios[]`: new `id`, the next unused `number`, `name`, `description`, `transactionNos` (the `txNo`s of its dummy rows), `groupId` (or `null`) |
+| **Add a scenario group** | Append to `scenarioGroups[]` (`id`, `name` = the title, `description`), then set `groupId` on its scenarios |
+| **Move a scenario to another group** | Change its `groupId` (one group at most; `null` = ungrouped) |
+| **Delete a scenario group** | Remove it from `scenarioGroups[]` and set `groupId` to `null` on its scenarios (they are kept) |
+| **Mark a column for the logical view** | `logicalErd: true` (PK/FK columns are shown anyway, per the application's *mandatory logical column properties* setting) |
 | **Constrain values** | `enumValues` for the vocabulary, plus `check` (e.g. `status IN ('new', 'paid')`) if SQL must enforce it |
 | **Document it** | Fill `description` fields; update `design.shortDescription` / `longDescription` when the purpose changes |
 
@@ -256,7 +299,7 @@ Layout never changes the meaning of the schema, but a good layout makes the desi
 | `dataType`, `notNull`, `unique`, `defaultValue`, `check`, `autoIncrement`, `primaryKey` | column definition / `PRIMARY KEY` / `GENERATED BY DEFAULT AS IDENTITY` |
 | `relationships[]` | `ALTER TABLE … ADD CONSTRAINT … FOREIGN KEY … REFERENCES … ON DELETE … ON UPDATE …` (one per column pair) |
 | descriptions, column groups, table groups, `enumValues`, `logicalErd`, relationship `label`, colours | comments: plain `--` text, `-- @group`, `-- @logical` etc. ([protocol](SQL_COMMENT_PROTOCOL.md)); `enumValues` become an `ENUM` / `CHECK ... IN` |
-| `x`, `y`, `width`, `autoWidth`, `bend`, `labelPos`, `settings` | **not in SQL** (JSON only) |
+| `x`, `y`, `width`, `autoWidth`, `bend`, `labelPos` | **not in SQL** (JSON only) |
 
 ---
 
@@ -273,7 +316,9 @@ Run through this before returning an edited file. (The same rules are implemente
 - [ ] Primary-key columns have `notNull: true`.
 - [ ] A foreign-key column's `dataType` matches the column it references.
 - [ ] Table names unique; column names unique per table; table-group names unique.
-- [ ] Every `groupId` is `null` or an existing table group id.
+- [ ] Every table `groupId` is `null` or an existing table group id; every scenario `groupId` is `null` or an existing scenario group id.
+- [ ] Scenario numbers are unique; every dummy row has a `txNo` and `subTxNo`, and no pair is used twice.
+- [ ] Every `update` / `delete` dummy row has a `where` (`column = value` terms joined by `AND`); an update's `values` hold only the changed columns.
 - [ ] Every new table/column has a `description`; `design.longDescription` still describes the purpose.
 - [ ] New tables do not overlap others; coordinates are multiples of 10.
 - [ ] `kind` is `"column"` or `"group"` on every `items[]` entry; groups contain only columns.
@@ -296,14 +341,6 @@ A small web shop. This block is **parsed and validated by the test suite** (`src
     "name": "Webshop",
     "shortDescription": "Customers, their orders and order lines.",
     "longDescription": "Schema of a small online shop.\nOrders are placed by registered users; each order has one or more lines."
-  },
-  "settings": {
-    "logicalMandatory": ["pk", "fk"],
-    "cornerRadius": 10,
-    "lineWidth": 1.5,
-    "lineColor": "#64748b",
-    "stubLength": 20,
-    "defaultTableColor": "#3b82f6"
   },
   "tableGroups": [
     { "id": "tg_customers", "name": "Customers", "description": "Who buys from us." },
@@ -347,6 +384,12 @@ A small web shop. This block is **parsed and validated by the test suite** (`src
           "primaryKey": false, "notNull": true, "unique": false, "autoIncrement": false,
           "defaultValue": "CURRENT_TIMESTAMP", "check": "", "description": "When the account was created.", "enumValues": "", "logicalErd": false
         }
+      ],
+      "dummyRows": [
+        {
+          "id": "row_users_1", "txNo": 1, "subTxNo": 1, "name": "Sign up", "description": "A visitor creates an account.", "action": "create", "where": "",
+          "values": { "col_users_id": "1", "col_users_email": "ann@example.com", "col_users_created": "2026-01-05 10:00" }
+        }
       ]
     },
     {
@@ -376,6 +419,16 @@ A small web shop. This block is **parsed and validated by the test suite** (`src
           "defaultValue": "'new'", "check": "status IN ('new', 'paid', 'shipped')", "description": "Where the order is in its life cycle.",
           "enumValues": "new, paid, shipped", "logicalErd": true
         }
+      ],
+      "dummyRows": [
+        {
+          "id": "row_orders_1", "txNo": 2, "subTxNo": 1, "name": "Place order", "description": "", "action": "create", "where": "",
+          "values": { "col_orders_id": "100", "col_orders_user": "1", "col_orders_status": "new" }
+        },
+        {
+          "id": "row_orders_2", "txNo": 3, "subTxNo": 1, "name": "Pay", "description": "The status moves to paid.",
+          "action": "update", "where": "id = 100", "values": { "col_orders_status": "paid" }
+        }
       ]
     },
     {
@@ -404,6 +457,12 @@ A small web shop. This block is **parsed and validated by the test suite** (`src
           "primaryKey": false, "notNull": true, "unique": false, "autoIncrement": false,
           "defaultValue": "1", "check": "quantity > 0", "description": "Units ordered.", "enumValues": "", "logicalErd": true
         }
+      ],
+      "dummyRows": [
+        {
+          "id": "row_items_1", "txNo": 2, "subTxNo": 2, "name": "Add the line", "description": "Two units, in the same transaction as the order.", "action": "create", "where": "",
+          "values": { "col_items_id": "1000", "col_items_order": "100", "col_items_qty": "2" }
+        }
       ]
     }
   ],
@@ -418,9 +477,20 @@ A small web shop. This block is **parsed and validated by the test suite** (`src
       "toTableId": "tbl_orders", "toColumnId": "col_orders_id",
       "onDelete": "CASCADE", "onUpdate": "NO ACTION", "label": "contains", "bend": 0, "labelPos": null
     }
+  ],
+  "scenarios": [
+    {
+      "id": "scn_first_order", "number": 1, "name": "New customer buys", "groupId": "sgr_buying",
+      "description": "Ann signs up, orders two units and pays.", "transactionNos": [1, 2, 3]
+    }
+  ],
+  "scenarioGroups": [
+    { "id": "sgr_buying", "name": "Buying", "description": "From sign-up to payment." }
   ]
 }
 ```
 
 Reading it: *users* (Customers area) place *orders* (Sales area); every order *contains* *order_items*. `orders.user_id` and
 `order_items.order_id` are the foreign keys — they are foreign keys **because** the two `relationships` entries point at them.
+Scenario #1 (group *Buying*) replays transactions 1–3: T1 writes *users*, T2 writes *orders* then *order_items* (sub-steps 1
+and 2 of one transaction), T3 updates that order (`where id = 100`) to `paid` — its values hold only the changed `status`.

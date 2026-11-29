@@ -1,8 +1,8 @@
-import { GRID, snap } from "./factory";
+import { DEFAULT_SETTINGS, GRID, snap } from "./factory";
 import { tableLayout, type TableLayout } from "./layout";
 import { searchedLayout } from "./search";
 import { findColumn } from "./model";
-import type { DesignData, LabelDirection, LabelPlacement, Point, Relationship } from "./types";
+import type { DesignData, DesignSettings, LabelDirection, LabelPlacement, Point, Relationship } from "./types";
 
 export type Side = "left" | "right";
 
@@ -186,10 +186,11 @@ export function pickLabelSpot(points: Point[], label: string, tables: { x: numbe
   return preferred;
 }
 
-export function tableBoxes(data: DesignData, search = ""): Map<string, Box> {
+/** Where every table sits and how big it is, for the given (application-wide) settings. */
+export function tableBoxes(data: DesignData, search = "", settings: DesignSettings = DEFAULT_SETTINGS): Map<string, Box> {
   const out = new Map<string, Box>();
   for (const t of data.tables) {
-    const layout = search ? searchedLayout(data, t, search) : tableLayout(data, t);
+    const layout = search ? searchedLayout(data, t, search, settings) : tableLayout(data, t, {}, settings);
     out.set(t.id, { x: t.x, y: t.y, w: layout.width, h: layout.height, layout });
   }
   return out;
@@ -217,8 +218,10 @@ function simplify(pts: Point[]): Point[] {
 export function routeRelationship(
   rel: Relationship,
   data: DesignData,
-  boxes: Map<string, Box> = tableBoxes(data),
+  boxes?: Map<string, Box>,
+  settings: DesignSettings = DEFAULT_SETTINGS,
 ): Route | null {
+  boxes ??= tableBoxes(data, "", settings);
   const A = boxes.get(rel.fromTableId);
   const B = boxes.get(rel.toTableId);
   if (!A || !B) return null;
@@ -228,7 +231,7 @@ export function routeRelationship(
 
   const ay = A.y + (A.layout.anchorY[rel.fromColumnId] ?? snap(A.h / 2));
   const by = B.y + (B.layout.anchorY[rel.toColumnId] ?? snap(B.h / 2));
-  const stub = Math.max(GRID, snap(data.settings.stubLength));
+  const stub = Math.max(GRID, snap(settings.stubLength));
   const bend = rel.bend * GRID;
 
   let fromSide: Side, toSide: Side, ax: number, bx: number, xm: number;
@@ -267,11 +270,11 @@ export function routeRelationship(
     // Straight horizontal line; handle sits in the middle of it.
     const mx = snap((ax + bx) / 2);
     const labelAt = rel.labelPos ? placementPoint(points, rel.labelPos) : pickLabelSpot(points, rel.label, tables, { x: mx, y: ay });
-    return { points, fromSide, toSide, mid: { a: { x: mx, y: ay }, b: { x: mx, y: ay } }, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? data.settings.labelDirection) };
+    return { points, fromSide, toSide, mid: { a: { x: mx, y: ay }, b: { x: mx, y: ay } }, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? settings.labelDirection) };
   }
   // A label the user placed by hand stays exactly where they put it (on the line); otherwise it is automatic.
   const labelAt = rel.labelPos ? placementPoint(points, rel.labelPos) : pickLabelSpot(points, rel.label, tables, { x: xm, y: snap((ay + by) / 2) });
-  return { points, fromSide, toSide, mid, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? data.settings.labelDirection) };
+  return { points, fromSide, toSide, mid, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? settings.labelDirection) };
 }
 
 /**
@@ -279,11 +282,11 @@ export function routeRelationship(
  * side of the two tables' combined extent that the cursor is on, so dragging it past the centre flips it to the
  * opposite side. Returns the `loopSide` and `bend` (grid cells) that put the run at `x`.
  */
-export function loopDrag(rel: Relationship, data: DesignData, boxes: Map<string, Box>, x: number): { loopSide: Side; bend: number } | null {
+export function loopDrag(rel: Relationship, boxes: Map<string, Box>, x: number, settings: DesignSettings = DEFAULT_SETTINGS): { loopSide: Side; bend: number } | null {
   const A = boxes.get(rel.fromTableId), B = boxes.get(rel.toTableId);
   if (!A || !B) return null;
   const minX = Math.min(A.x, B.x), maxX = Math.max(A.x + A.w, B.x + B.w);
-  const stub = Math.max(GRID, snap(data.settings.stubLength));
+  const stub = Math.max(GRID, snap(settings.stubLength));
   if (x >= (minX + maxX) / 2) return { loopSide: "right", bend: Math.round((x - maxX - stub) / GRID) };
   return { loopSide: "left", bend: Math.round((x - minX + stub) / GRID) };
 }

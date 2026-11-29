@@ -1,13 +1,14 @@
+import { DEFAULT_VIEW_OPTIONS } from "@/domain/viewOptions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, newColumn, newTable } from "@/domain/factory";
+import { newColumn, newTable } from "@/domain/factory";
 import { useEditor } from "./editorStore";
 
 function open(limit = 50) {
   const a = newColumn({ name: "a", primaryKey: true }), b = newColumn({ name: "b" });
   const t = newTable({ id: "t1", name: "t", items: [a, b] });
   useEditor.getState().load(
-    { id: "d", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "", data: { tableGroups: [], tables: [t], relationships: [], settings: { ...DEFAULT_SETTINGS } } },
-    undefined, null, { viewMode: "full", showGrid: true, showLabels: true, showMarkers: true, showAttributes: true, showDescriptions: true, hideGroups: false, panelOpen: true, undoLimit: limit },
+    { id: "d", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "", data: { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] } },
+    undefined, null, { ...DEFAULT_VIEW_OPTIONS, undoLimit: limit },
   );
   return { a, b };
 }
@@ -72,7 +73,7 @@ describe("undo / redo", () => {
     const g = useEditor.getState().data.tables[0].items.find((i) => i.kind === "group");
     expect(name()).toBe("t");
     expect(g && g.kind === "group" && g.collapsed).toBe(true);
-    expect(useEditor.getState().data.settings.showGrid).toBe(false);
+    expect(useEditor.getState().settings.showGrid).toBe(false);
     open();
     expect(useEditor.getState().past).toHaveLength(0);
   });

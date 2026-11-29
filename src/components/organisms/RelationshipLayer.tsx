@@ -4,7 +4,7 @@ import { findColumn, isUniqueColumn } from "@/domain/model";
 import { labelMatches, normalizeQuery, tableMatches } from "@/domain/search";
 import { labelShape, labelSize, loopDrag, nearestPlacement, roundedPath, routeRelationship, tableBoxes, type Route, type Side } from "@/domain/routing";
 import type { Point, Relationship } from "@/domain/types";
-import { useEditor } from "@/store/editorStore";
+import { useEditor, useScenarioTables } from "@/store/editorStore";
 
 function Crow({ at, side }: { at: Point; side: Side }) {
   const d = side === "right" ? 1 : -1;
@@ -28,19 +28,22 @@ export function RelationshipLayer({
   const selection = useEditor((s) => s.selection);
   const hoverId = useEditor((s) => s.hoverRelId);
   const { select, updateRelationship, setHoverRel } = useEditor.getState();
-  const { settings } = data;
+  const settings = useEditor((s) => s.settings);
   const q = normalizeQuery(useEditor((s) => s.search));
-  const boxes = tableBoxes(data, q);
+  const boxes = tableBoxes(data, q, settings);
+  const scenarioTables = useScenarioTables();
 
   const items = data.relationships.flatMap((rel) => {
-    const route = routeRelationship(rel, data, boxes);
+    const route = routeRelationship(rel, data, boxes, settings);
     if (!route) return [];
     const selected = selection?.type === "relationship" && selection.id === rel.id;
     const hovered = hoverId === rel.id;
     // While searching, a line stays solid only if its label matches or it touches a matching table.
     const hit = !q || labelMatches(rel.label, q) || [rel.fromTableId, rel.toTableId].some((id) => { const t = data.tables.find((x) => x.id === id); return !!t && tableMatches(t, q); });
+    // With a scenario selected, a line stays solid only between two of its tables.
+    const inScenario = !scenarioTables || (scenarioTables.has(rel.fromTableId) && scenarioTables.has(rel.toTableId));
     return [{
-      rel, route, selected, hovered, dim: !hit && !selected, labelHit: !!q && labelMatches(rel.label, q),
+      rel, route, selected, hovered, dim: (!hit || !inScenario) && !selected, labelHit: !!q && labelMatches(rel.label, q),
       stroke: selected ? "#2563eb" : hovered ? "#3b82f6" : settings.lineColor,
       pick: (e: React.PointerEvent) => { e.stopPropagation(); select({ type: "relationship", id: rel.id }); },
       enter: () => setHoverRel(rel.id),
@@ -60,9 +63,9 @@ export function RelationshipLayer({
       const x = snap(toWorld(ev.clientX, ev.clientY).x);
       if (isLoop) {
         // "C" shaped line: following the cursor past the centre of the two tables flips the line to the other side.
-        const d = useEditor.getState().data;
+        const { data: d, settings: cfg } = useEditor.getState();
         const rel = d.relationships.find((r) => r.id === relId);
-        const r = rel && loopDrag(rel, d, tableBoxes(d, q), x);
+        const r = rel && loopDrag(rel, tableBoxes(d, q, cfg), x, cfg);
         if (r) updateRelationship(relId, r);
         return;
       }

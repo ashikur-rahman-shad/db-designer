@@ -1,41 +1,41 @@
-import { normalizeDesignData } from "@/domain/factory";
+import { DEFAULT_SETTINGS, normalizeDesignData } from "@/domain/factory";
 import { tableLayout } from "@/domain/layout";
 import { routeRelationship, tableBoxes } from "@/domain/routing";
 import { parseSql } from "./sql/import";
-import type { DesignData, DesignMeta } from "@/domain/types";
+import type { DesignData, DesignMeta, DesignSettings } from "@/domain/types";
 
 export const JSON_FORMAT = "dbdesigner";
 export const JSON_VERSION = 1;
 
 /**
  * Full-fidelity export: tables (with position and size), columns, groups,
- * relationships including the computed line route (corner points, sides) and
- * annotation, plus rendering settings.
+ * relationships including the computed line route (corner points, sides) and annotation.
+ * Diagram settings are application-wide and never written; `settings` only shapes the computed sizes / routes.
  */
-export function exportJson(meta: DesignMeta, data: DesignData): string {
-  const boxes = tableBoxes(data);
+export function exportJson(meta: DesignMeta, data: DesignData, settings: DesignSettings = DEFAULT_SETTINGS): string {
+  const boxes = tableBoxes(data, "", settings);
   const out = {
     format: JSON_FORMAT,
     version: JSON_VERSION,
     design: { ...meta },
-    settings: data.settings,
     tableGroups: data.tableGroups,
     tables: data.tables.map((t) => {
-      const l = tableLayout(data, t);
+      const l = tableLayout(data, t, {}, settings);
       return { ...t, width: l.width, height: l.height };
     }),
     relationships: data.relationships.map((r) => {
-      const route = routeRelationship(r, data, boxes);
+      const route = routeRelationship(r, data, boxes, settings);
       return {
         ...r,
         route: route && {
           fromSide: route.fromSide,
           toSide: route.toSide,
           points: route.points,
-          cornerRadius: data.settings.cornerRadius,
         },
       };
     }),
+    scenarios: data.scenarios,
+    scenarioGroups: data.scenarioGroups,
   };
   return JSON.stringify(out, null, 2);
 }
@@ -49,9 +49,10 @@ export function parseJson(text: string): { meta: Partial<DesignMeta>; data: Desi
     longDescription: raw.design?.longDescription,
   };
   // `height` (tables) and `route` (relationships) are computed on export; they are dropped here, never stored.
+  // A `settings` block (files from older versions) is ignored: settings are application-wide.
   const tables = Array.isArray(raw.tables) ? raw.tables.map(({ height: _h, ...t }: Record<string, unknown>) => t) : raw.tables;
   const relationships = Array.isArray(raw.relationships) ? raw.relationships.map(({ route: _r, ...r }: Record<string, unknown>) => r) : raw.relationships;
-  return { meta, data: normalizeDesignData({ tableGroups: raw.tableGroups, tables, relationships, settings: raw.settings }) };
+  return { meta, data: normalizeDesignData({ tableGroups: raw.tableGroups, tables, relationships, scenarios: raw.scenarios, scenarioGroups: raw.scenarioGroups }) };
 }
 
 export function parseAnyImport(
