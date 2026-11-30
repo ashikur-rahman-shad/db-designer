@@ -58,9 +58,14 @@ export function ScenarioPanel() {
   // Scenario groups start collapsed; these are the ones opened with their ▶.
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   const drag = useRef<{ x: number; w: number } | null>(null);
-  // Dummy row shown as column → value pairs over the panel (double-click on a step).
+  // Dummy row shown as column → value pairs beside the panel (click on a step; click it again to hide).
   const [rowDetail, setRowDetail] = useState<{ tableId: string; rowId: string } | null>(null);
   const closeRowDetail = useCallback(() => setRowDetail(null), []);
+  const toggleRow: ToggleRow = useCallback((r) => {
+    const shown = rowDetail?.rowId === r.rowId;
+    setRowDetail(shown ? null : r);
+    return !shown;
+  }, [rowDetail]);
   if (!open) return null;
   const st = useEditor.getState();
   const scenarios = [...(data.scenarios ?? [])].sort((a, b) => a.number - b.number);
@@ -138,7 +143,7 @@ export function ScenarioPanel() {
                 {descOpen && <p className="whitespace-pre-wrap break-words px-2 pb-1 pt-1 text-xs text-slate-600">{g.description}</p>}
                 {!folded && (
                   <ul className="ml-3 mt-1 space-y-1 border-l-2 border-slate-200 pl-1.5">
-                    {members.map((sc) => <ScenarioItem key={sc.id} sc={sc} expanded={shownDesc.includes(sc.id)} toggle={() => toggle(setShownDesc, sc.id)} onOpenRow={setRowDetail} />)}
+                    {members.map((sc) => <ScenarioItem key={sc.id} sc={sc} expanded={shownDesc.includes(sc.id)} toggle={() => toggle(setShownDesc, sc.id)} onToggleRow={toggleRow} openRowId={rowDetail?.rowId ?? null} />)}
                     {members.length === 0 && <li className="px-1 py-0.5 text-xs italic text-slate-400">No scenarios yet — pick this group in a scenario&apos;s properties.</li>}
                   </ul>
                 )}
@@ -148,7 +153,7 @@ export function ScenarioPanel() {
           {groups.length > 0 && ungrouped.length > 0 && (
             <li className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Ungrouped</li>
           )}
-          {ungrouped.map((sc) => <ScenarioItem key={sc.id} sc={sc} expanded={shownDesc.includes(sc.id)} toggle={() => toggle(setShownDesc, sc.id)} onOpenRow={setRowDetail} />)}
+          {ungrouped.map((sc) => <ScenarioItem key={sc.id} sc={sc} expanded={shownDesc.includes(sc.id)} toggle={() => toggle(setShownDesc, sc.id)} onToggleRow={toggleRow} openRowId={rowDetail?.rowId ?? null} />)}
         </ul>
         {scenarios.length === 0 && groups.length === 0 && (
           <p className="p-1 text-sm italic text-slate-400">
@@ -184,9 +189,10 @@ export function ScenarioPanel() {
  * One scenario of the list. Click: select / deselect (the diagram highlights its tables);
  * double-click: select and unfold it. ▶ unfolds it into its description and its steps.
  */
-type OpenRow = (r: { tableId: string; rowId: string }) => void;
+/** Shows the row's preview, or hides it if it is the one shown; returns whether it is now shown. */
+type ToggleRow = (r: { tableId: string; rowId: string }) => boolean;
 
-function ScenarioItem({ sc, expanded, toggle, onOpenRow }: { sc: Scenario; expanded: boolean; toggle: () => void; onOpenRow: OpenRow }) {
+function ScenarioItem({ sc, expanded, toggle, onToggleRow, openRowId }: { sc: Scenario; expanded: boolean; toggle: () => void; onToggleRow: ToggleRow; openRowId: string | null }) {
   const data = useEditor((s) => s.data);
   const selected = useEditor((s) => s.selection?.type === "scenario" && s.selection.id === sc.id);
   const focus = useScenarioFocus();
@@ -223,7 +229,7 @@ function ScenarioItem({ sc, expanded, toggle, onOpenRow }: { sc: Scenario; expan
       {expanded && (
         <>
           {sc.description.trim() && <p className="whitespace-pre-wrap break-words px-2 pb-2 text-xs text-slate-600">{sc.description}</p>}
-          <CompactSteps sc={sc} selected={selected} focus={selected ? focus : null} onOpenRow={onOpenRow} />
+          <CompactSteps sc={sc} selected={selected} focus={selected ? focus : null} onToggleRow={onToggleRow} openRowId={openRowId} />
         </>
       )}
     </li>
@@ -231,10 +237,11 @@ function ScenarioItem({ sc, expanded, toggle, onOpenRow }: { sc: Scenario; expan
 }
 
 /**
- * A scenario's steps, block by block (just the tables, compact). Clicking a block's table
- * name or one of its rows highlights that table on the canvas (selecting the scenario first if needed).
+ * A scenario's steps, block by block (Tx, Sub, Action and Step only). Clicking a block's table name highlights that
+ * table on the canvas (selecting the scenario first if needed); clicking a row shows its values beside the panel and
+ * highlights it, and clicking it again hides both.
  */
-function CompactSteps({ sc, selected, focus, onOpenRow }: { sc: Scenario; selected: boolean; focus: ScenarioFocus | null; onOpenRow: OpenRow }) {
+function CompactSteps({ sc, selected, focus, onToggleRow, openRowId }: { sc: Scenario; selected: boolean; focus: ScenarioFocus | null; onToggleRow: ToggleRow; openRowId: string | null }) {
   const data = useEditor((s) => s.data);
   const blocks = scenarioBlocks(data, sc.transactionNos);
   const dup = duplicateTxRowIds(data);
@@ -269,12 +276,12 @@ function CompactSteps({ sc, selected, focus, onOpenRow }: { sc: Scenario; select
               <span className="mono ml-auto shrink-0 text-[10px] opacity-80">{blockRange(b)}</span>
             </button>
             <div className="scroll-thin overflow-x-auto">
-              <ScenarioBlockTable block={b} dup={dup} focusRowId={focus?.rowId ?? null} onRowClick={(r) => focusOn(b.table.id, r.id)}
-                onRowDoubleClick={(r) => {
-                  // The two clicks before it toggled the highlight on and off again: keep this row highlighted.
-                  const f = useEditor.getState().scenarioFocus;
-                  if (f?.rowId !== r.id) focusOn(b.table.id, r.id);
-                  onOpenRow({ tableId: b.table.id, rowId: r.id });
+              <ScenarioBlockTable block={b} dup={dup} metaOnly focusRowId={openRowId ?? focus?.rowId ?? null}
+                onRowClick={(r) => {
+                  const shown = onToggleRow({ tableId: b.table.id, rowId: r.id });
+                  // Keep the canvas highlight in step with the preview.
+                  const focused = selected && useEditor.getState().scenarioFocus?.rowId === r.id;
+                  if (shown !== focused) focusOn(b.table.id, r.id);
                 }}
               />
             </div>

@@ -22,24 +22,26 @@ const TH_PAD = "!px-1.5 !py-0.5";
  * (`focusRowId` marks the focused one) and double-clickable. An update row shows only the columns it sets.
  */
 export function ScenarioBlockTable({
-  block, dup, focusRowId, onRowClick, onRowDoubleClick,
+  block, dup, focusRowId, onRowClick, onRowDoubleClick, metaOnly = false,
 }: {
   block: ScenarioBlock;
   /** Rows whose (transaction, sub-transaction) pair is used twice. */
   dup: Set<string>;
   focusRowId: string | null;
   onRowClick: (row: DummyRow) => void;
-  onRowDoubleClick: (row: DummyRow) => void;
+  onRowDoubleClick?: (row: DummyRow) => void;
+  /** Show only Tx, Sub, Action and Step (the values are in the row preview). */
+  metaOnly?: boolean;
 }) {
-  const cols = allColumns(block.table);
+  const cols = metaOnly ? [] : allColumns(block.table);
   return (
-    <table className="border-collapse text-left text-[11px] leading-tight">
+    <table className={`border-collapse text-left text-[11px] leading-tight ${metaOnly ? "w-full" : ""}`}>
       <thead>
         <tr>
           <th className={`${META_TH} ${TH_PAD}`} title="Transaction no">Tx</th>
           <th className={`${META_TH} ${TH_PAD}`} title="Sub-transaction no: the order inside the transaction">Sub</th>
           <th className={`${META_TH} ${TH_PAD}`} title="What the row does to the table (update / delete: which row)">Action</th>
-          <th className={`${META_TH} ${META_LAST} ${TH_PAD}`}>Step</th>
+          <th className={`${META_TH} ${metaOnly ? "" : META_LAST} ${TH_PAD}`}>Step</th>
           {cols.map((c) => (
             <th key={c.id} className={`${DATA_TH} last:border-r-0 ${TH_PAD}`} title={c.dataType}>
               <div className="mono font-semibold text-slate-800">
@@ -60,11 +62,13 @@ export function ScenarioBlockTable({
             <tr
               key={r.id}
               onClick={() => onRowClick(r)}
-              onDoubleClick={() => onRowDoubleClick(r)}
+              onDoubleClick={onRowDoubleClick && (() => onRowDoubleClick(r))}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRowClick(r); } }}
               tabIndex={0}
               aria-selected={focused}
-              title={`${focused ? "Click to remove the highlight" : "Click to highlight this row's table on the canvas"} · double-click for its values`}
+              title={metaOnly
+                ? (focused ? "Click to hide its values and remove the highlight" : "Click to show its values beside the panel and highlight its table")
+                : `${focused ? "Click to remove the highlight" : "Click to highlight this row's table on the canvas"} · double-click for its values`}
               className={[
                 newTx ? "border-t-2 border-t-violet-300" : "",
                 isDup ? "bg-red-50" : "",
@@ -84,7 +88,7 @@ export function ScenarioBlockTable({
                   </div>
                 )}
               </td>
-              <td className={`${META_TD} ${META_LAST} min-w-28 max-w-48 ${PAD} align-top`}>
+              <td className={`${META_TD} ${metaOnly ? "" : `${META_LAST} max-w-48`} min-w-28 ${PAD} align-top`}>
                 {r.name || r.description ? (
                   <>
                     {r.name && <div className="break-words font-semibold">{r.name}</div>}

@@ -7,6 +7,24 @@ import { ActionBadge } from "../atoms/ActionBadge";
 import { IconButton } from "../atoms/IconButton";
 import { stepLabel } from "./ScenarioBlockTable";
 
+const WIDTH_KEY = "dbd.rowPreviewWidth";
+const MIN_W = 240;
+const MAX_W = 720;
+const DEFAULT_W = 360;
+const clampW = (w: number) => Math.min(MAX_W, Math.max(MIN_W, Math.round(w)));
+
+/**
+ * Preview width, remembered in this browser (storage failures are ignored). Read on mount: the preview only ever
+ * appears after a click, so there is no server render to match.
+ */
+function usePreviewWidth() {
+  const [width, setWidth] = useState(() => {
+    try { return clampW(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_W); } catch { return DEFAULT_W; }
+  });
+  const save = (w: number) => { try { localStorage.setItem(WIDTH_KEY, String(w)); } catch { /* ignore */ } };
+  return [width, setWidth, save] as const;
+}
+
 const NULL = <span className="italic text-slate-300">NULL</span>;
 
 /** Hover text of a column name: its description, then its allowed values, if any. */
@@ -14,7 +32,8 @@ const columnTip = (c: Column) =>
   [c.description.trim() || "No description.", c.enumValues.trim() && `Allowed values: ${c.enumValues.trim()}`].filter(Boolean).join("\n\n");
 
 /**
- * One dummy row as column → value pairs, over the Scenarios panel (opened by double-clicking a step). NULLs are hidden
+ * One dummy row as column → value pairs, in a resizable panel docked to the right edge of the Scenarios panel
+ * (opened by clicking a step; clicking it again, ✕ or Esc closes it). NULLs are hidden
  * unless asked for. An update also shows the record before it (replayed from the table's earlier rows) next to the
  * values after it, and can be narrowed to the changed columns; a delete shows the record it removes.
  */
@@ -24,9 +43,9 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
   const row = table?.dummyRows.find((r) => r.id === rowId);
   const [showNulls, setShowNulls] = useState(false);
   const [changesOnly, setChangesOnly] = useState(false);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const [width, setWidth, saveWidth] = usePreviewWidth();
+  const drag = useRef<{ x: number; w: number } | null>(null);
 
-  useEffect(() => { closeRef.current?.focus(); }, [rowId]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
     window.addEventListener("keydown", onKey, true);
@@ -66,7 +85,11 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
   const hidden = cols.length - list.length;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Dummy row ${stepLabel(row)} of ${table.name}`} className="absolute inset-0 z-20 flex flex-col bg-white">
+    <div
+      role="dialog" aria-modal="false" aria-label={`Dummy row ${stepLabel(row)} of ${table.name}`}
+      style={{ width }}
+      className="absolute left-full top-0 z-30 ml-1 flex h-full flex-col border-r border-slate-200 bg-white shadow-xl ring-1 ring-slate-200"
+    >
       <div className="flex shrink-0 items-start gap-2 border-b border-slate-200 px-3 py-2" style={{ boxShadow: `inset 4px 0 0 ${table.color}` }}>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -83,7 +106,7 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
             </div>
           )}
         </div>
-        <IconButton ref={closeRef} onClick={onClose} title="Close (Esc)" aria-label="Close">✕</IconButton>
+        <IconButton onClick={onClose} title="Close (Esc)" aria-label="Close">✕</IconButton>
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-1.5 text-xs text-slate-600">
@@ -158,6 +181,24 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
           </table>
         )}
       </div>
+      {/* Resize handle: drag the right edge (double-click resets). */}
+      <div
+        role="separator" aria-orientation="vertical" aria-label="Resize row preview" aria-valuenow={width} aria-valuemin={MIN_W} aria-valuemax={MAX_W}
+        tabIndex={0}
+        title="Drag to resize · double-click to reset"
+        className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-blue-400/40 focus:bg-blue-400/40 focus:outline-none"
+        onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, w: width }; }}
+        onPointerMove={(e) => { if (drag.current) setWidth(clampW(drag.current.w + e.clientX - drag.current.x)); }}
+        onPointerUp={() => { if (drag.current) { drag.current = null; saveWidth(width); } }}
+        onDoubleClick={() => { setWidth(DEFAULT_W); saveWidth(DEFAULT_W); }}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          const w = clampW(width + (e.key === "ArrowRight" ? 20 : -20));
+          setWidth(w);
+          saveWidth(w);
+        }}
+      />
     </div>
   );
 }
