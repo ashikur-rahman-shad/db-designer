@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { designDbPath } from "./paths";
 
 /** Bump when the schema below gains tables. A cached connection (dev hot reload) re-applies it automatically. */
 const SCHEMA_VERSION = 2;
@@ -47,7 +48,7 @@ export function getDb(): Database.Database {
     }
     return globalForDb.__dbd;
   }
-  const file = process.env.DB_PATH ?? path.join(process.cwd(), "data", "designs.db");
+  const file = designDbPath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
   console.log(`[db] SQLite database: ${file}`);

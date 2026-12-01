@@ -4,7 +4,7 @@ import { tableLayout } from "@/domain/layout";
 import { GRID } from "@/domain/factory";
 import { tableBoxes } from "@/domain/routing";
 import { normalizeQuery } from "@/domain/search";
-import { selectedTableIds, useEditor } from "@/store/editorStore";
+import { selectedTableIds, useEditor, useReadOnly } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
 import { RelationshipLayer } from "./RelationshipLayer";
 import { TableNode } from "./TableNode";
@@ -18,6 +18,7 @@ export function Canvas() {
   const showGrid = useEditor((s) => s.settings.showGrid);
   const view = useEditor((s) => s.view);
   const viewing = useEditor((s) => s.viewing);
+  const readOnly = useReadOnly();
   const { setView, select, selectTables, addTable } = useEditor.getState();
   // Selection rectangle (screen coordinates inside the canvas) and Space-to-pan.
   const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
@@ -172,7 +173,7 @@ export function Canvas() {
       )}
 
       <div className="absolute bottom-3 left-3 flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow" onPointerDown={(e) => e.stopPropagation()}>
-        <Button variant="primary" size="sm" onClick={add} disabled={!!viewing} title={viewing ? "Read-only: viewing an old version" : undefined}>+ Add table</Button>
+        <Button variant="primary" size="sm" onClick={add} disabled={readOnly} title={viewing ? "Read-only: viewing an old version" : readOnly ? "Read-only: switch to Edit mode to add tables" : undefined}>+ Add table</Button>
         <Button variant="ghost" size="sm" onClick={() => zoomBy(1 / 1.2)} aria-label="Zoom out">−</Button>
         <span className="w-10 text-center text-xs text-slate-500">{Math.round(view.zoom * 100)}%</span>
         <Button variant="ghost" size="sm" onClick={() => zoomBy(1.2)} aria-label="Zoom in">+</Button>

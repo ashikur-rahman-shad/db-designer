@@ -4,7 +4,7 @@ import { findColumn, isUniqueColumn } from "@/domain/model";
 import { labelMatches, normalizeQuery, tableMatches } from "@/domain/search";
 import { labelShape, labelSize, loopDrag, nearestPlacement, roundedPath, routeRelationship, tableBoxes, type Route, type Side } from "@/domain/routing";
 import type { Point, Relationship } from "@/domain/types";
-import { useEditor, useScenarioTables } from "@/store/editorStore";
+import { useEditor, useReadOnly, useScenarioTables } from "@/store/editorStore";
 
 function Crow({ at, side }: { at: Point; side: Side }) {
   const d = side === "right" ? 1 : -1;
@@ -32,6 +32,8 @@ export function RelationshipLayer({
   const q = normalizeQuery(useEditor((s) => s.search));
   const boxes = tableBoxes(data, q, settings);
   const scenarioTables = useScenarioTables();
+  // Read-only (View / Simulate / an old version): lines and labels can be selected, not dragged.
+  const readOnly = useReadOnly();
 
   const items = data.relationships.flatMap((rel) => {
     const route = routeRelationship(rel, data, boxes, settings);
@@ -83,6 +85,7 @@ export function RelationshipLayer({
    */
   const startLabelDrag = (e: React.PointerEvent, it: Item) => {
     it.pick(e);
+    if (readOnly) return;
     const sx = e.clientX, sy = e.clientY;
     let moved = false;
     const prevSelect = document.body.style.userSelect;
@@ -110,7 +113,7 @@ export function RelationshipLayer({
         key={`label-${rel.id}`}
         data-rel-label={rel.id}
         transform={`translate(${route.labelAt.x} ${route.labelAt.y})`}
-        style={{ pointerEvents: "all", cursor: selected ? "grab" : "pointer", opacity: dim ? 0.2 : 1 }}
+        style={{ pointerEvents: "all", cursor: selected && !readOnly ? "grab" : "pointer", opacity: dim ? 0.2 : 1 }}
         onPointerDown={(e) => startLabelDrag(e, it)} onPointerEnter={enter} onPointerLeave={leave}
       >
         <path
@@ -135,7 +138,7 @@ export function RelationshipLayer({
     return (
       <svg className={`${svgClass} z-20`} width={1} height={1}>
         {settings.showLabels && rel.label && label(sel)}
-        {hasHandle && (
+        {hasHandle && !readOnly && (
           <rect
             data-rel-handle={rel.id}
             x={hx - 6} y={hy - 6} width={12} height={12} rx={3}

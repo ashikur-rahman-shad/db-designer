@@ -8,6 +8,7 @@ import { LOGICAL_PROPS, type DesignSettings, type LogicalProp } from "./types";
 export const VIEW_SETTING_KEYS = [
   "viewMode", "showGrid", "showLabels", "showMarkers", "showAttributes", "showDescriptions", "hideGroups",
   "logicalMandatory", "cornerRadius", "lineWidth", "lineColor", "stubLength", "labelDirection", "defaultTableColor", "animations",
+  "groupIndent",
 ] as const satisfies readonly (keyof DesignSettings)[];
 export type ViewSettingKey = (typeof VIEW_SETTING_KEYS)[number];
 
@@ -21,6 +22,9 @@ export type ViewOptions = Pick<DesignSettings, ViewSettingKey> & {
 };
 
 export const DEFAULT_UNDO_LIMIT = 50;
+/** Range of the table view's group indent setting (px per nesting level). */
+export const MIN_GROUP_INDENT = 0;
+export const MAX_GROUP_INDENT = 48;
 export const MAX_UNDO_LIMIT = 500;
 
 export const DEFAULT_VIEW_OPTIONS: ViewOptions = {
@@ -39,6 +43,7 @@ export const DEFAULT_VIEW_OPTIONS: ViewOptions = {
   labelDirection: DEFAULT_SETTINGS.labelDirection,
   defaultTableColor: DEFAULT_SETTINGS.defaultTableColor,
   animations: DEFAULT_SETTINGS.animations,
+  groupIndent: DEFAULT_SETTINGS.groupIndent,
   panelOpen: true,
   scenarioPanelOpen: false,
   undoLimit: DEFAULT_UNDO_LIMIT,
@@ -72,6 +77,7 @@ export function normalizeViewOptions(raw: unknown, base: ViewOptions = DEFAULT_V
     labelDirection: r.labelDirection === "parent-to-child" || r.labelDirection === "child-to-parent" ? r.labelDirection : base.labelDirection,
     defaultTableColor: color("defaultTableColor"),
     animations: bool("animations"),
+    groupIndent: Math.round(num("groupIndent", MIN_GROUP_INDENT, MAX_GROUP_INDENT)),
     panelOpen: bool("panelOpen"),
     scenarioPanelOpen: bool("scenarioPanelOpen"),
     undoLimit: typeof r.undoLimit === "number" && Number.isFinite(r.undoLimit) ? Math.min(MAX_UNDO_LIMIT, Math.max(0, Math.round(r.undoLimit))) : base.undoLimit,

@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { downloadText, safeFileName } from "@/lib/download";
 import { restoreVersion } from "@/lib/designApi";
+import { startSimulation, stopSimulation } from "@/lib/simulationApi";
 import { buildDrawioXml } from "@/lib/drawio";
 import { buildSvg } from "@/lib/exportSvg";
 import { exportJson } from "@/lib/json";
-import { useEditor } from "@/store/editorStore";
+import { useEditor, useReadOnly } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
 import { MenuDropdown, type MenuEntry } from "../molecules/MenuDropdown";
 import { DesignInfoModal } from "./DesignInfoModal";
@@ -65,12 +66,17 @@ export function MenuBar() {
   const viewing = useEditor((s) => s.viewing);
   // The table view is open over the canvas.
   const detailOpen = useEditor((s) => s.detailTableId !== null);
+  const simStatus = useEditor((s) => s.simulation.status);
   const search = useEditor((s) => s.search);
   const past = useEditor((s) => s.past.length);
   const future = useEditor((s) => s.future.length);
   const undoLimit = useEditor((s) => s.undoLimit);
-  const canUndo = !viewing && undoLimit > 0 && past > 0;
-  const canRedo = !viewing && undoLimit > 0 && future > 0;
+  const mode = useEditor((s) => s.mode);
+  const readOnly = useReadOnly();
+  const canUndo = !readOnly && undoLimit > 0 && past > 0;
+  const canRedo = !readOnly && undoLimit > 0 && future > 0;
+  // The mode shown in the switch: an old version can only be viewed.
+  const shownMode = simStatus !== "off" ? "simulate" : viewing ? "view" : mode;
   const router = useRouter();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -104,12 +110,12 @@ export function MenuBar() {
   const iconBtn = "hidden rounded p-1 sm:block text-slate-600 hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-30";
 
   const fileEntries: MenuEntry[] = [
-      { label: "Design info…", disabled: !!viewing, onClick: () => setDialog("info") },
+      { label: "Design info…", disabled: readOnly, onClick: () => setDialog("info") },
       { type: "separator" },
       { label: "Save version…", disabled: !!viewing, onClick: () => setDialog("save-version") },
       { label: "Version history…", onClick: () => setDialog("history") },
       { type: "separator" },
-      { label: "Import…", disabled: !!viewing, onClick: () => setDialog("import") },
+      { label: "Import…", disabled: readOnly, onClick: () => setDialog("import") },
       {
         type: "submenu",
         label: "Export",
@@ -195,6 +201,8 @@ export function MenuBar() {
       ) : (
         <Link href="/" className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to all designs" aria-label="Back to all designs">←</Link>
       )}
+      {/* The left panel: Scenarios, or the SQL panel while the simulation is on (one shown / hidden state for both). */}
+      {simStatus === "off" ? (
       <button
         type="button"
         onClick={() => st.setScenarioPanelOpen(!scenarioPanelOpen)}
@@ -210,7 +218,24 @@ export function MenuBar() {
         </svg>
         <span className="mt-0.5 text-[9px] font-medium">Scenarios</span>
       </button>
-      <button type="button" onClick={() => !viewing && setDialog("info")} className="min-w-0 max-w-64 shrink truncate rounded px-1.5 py-1 text-sm font-semibold hover:bg-slate-100" title={meta.name ? `${meta.name} — edit design info` : "Edit design info"}>
+      ) : (
+      <button
+        type="button"
+        onClick={() => st.setScenarioPanelOpen(!scenarioPanelOpen)}
+        aria-pressed={scenarioPanelOpen}
+        aria-label="Toggle SQL panel"
+        title={`${scenarioPanelOpen ? "Hide" : "Show"} SQL panel (Ctrl/⌘+Shift+B)`}
+        className="flex shrink-0 flex-col items-center rounded px-1 pb-0.5 pt-1 leading-none text-slate-500 hover:bg-slate-100 aria-pressed:text-emerald-700"
+      >
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="2" y="3" width="14" height="12" rx="1.5" />
+          <path d="M6.5 3v12M9 7.5l1.6 1.5L9 10.5M12 11h2" />
+          {scenarioPanelOpen && <rect x="2" y="3" width="4.5" height="12" fill="currentColor" stroke="none" opacity="0.35" />}
+        </svg>
+        <span className="mt-0.5 text-[9px] font-medium">SQL</span>
+      </button>
+      )}
+      <button type="button" onClick={() => !readOnly && setDialog("info")} className="min-w-0 max-w-64 shrink truncate rounded px-1.5 py-1 text-sm font-semibold hover:bg-slate-100" title={meta.name ? `${meta.name} — edit design info` : "Edit design info"}>
         {meta.name || "Untitled"}
       </button>
       <div className="flex shrink-0 sm:hidden">
@@ -249,6 +274,36 @@ export function MenuBar() {
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         {search && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-blue-600" />}
       </button>
+      {/* Mode switch. Edit: change the design. View: look only (nothing can be edited, moved or dragged). Simulate: a
+          SQLite database built from the design and its dummy data (run SQL, browse rows); the design is read-only. */}
+      <div role="radiogroup" aria-label="Mode" className="flex shrink-0 items-center rounded-full bg-slate-100 p-0.5 text-xs font-medium">
+        {([
+          { key: "edit", label: "Edit", icon: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />,
+            title: viewing ? "An old version is read-only" : "Edit mode: change tables, columns, relationships, dummy data and scenarios",
+            disabled: !!viewing || simStatus === "starting", on: "bg-white text-slate-800 shadow-sm" },
+          { key: "view", label: "View", icon: <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+            title: "View mode: look at the design without changing anything (no editing, moving or dragging)",
+            disabled: simStatus === "starting", on: "bg-white text-slate-800 shadow-sm" },
+          { key: "simulate", label: simStatus === "starting" ? "Starting…" : "Simulate",
+            icon: <><ellipse cx="10" cy="5" rx="7" ry="2.6" /><path d="M3 5v12c0 1.4 3.1 2.6 7 2.6M17 5v5M3 11c0 1.4 3.1 2.6 7 2.6" /><path d="M15 13.5v7l6-3.5Z" fill="currentColor" /></>,
+            title: viewing ? "The simulation works on the latest design, not on an old version" : "Simulate mode: a SQLite database built from this design and its dummy data — run SQL, browse and add rows (the design itself is read-only). The database is kept until the schema changes.",
+            disabled: !!viewing || simStatus === "starting", on: "bg-emerald-600 text-white shadow-sm" },
+        ] as const).map((m) => (
+          <button
+            key={m.key} type="button" role="radio" aria-checked={shownMode === m.key} disabled={m.disabled} title={m.title}
+            onClick={() => {
+              if (m.key === shownMode) return;
+              if (m.key === "simulate") { void startSimulation(); return; }
+              if (simStatus === "on") stopSimulation();
+              st.setMode(m.key);
+            }}
+            className={`flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors disabled:cursor-not-allowed ${shownMode === m.key ? m.on : "text-slate-500 enabled:hover:text-slate-700 disabled:opacity-50"} ${m.key === "simulate" && simStatus === "starting" ? "animate-pulse" : ""}`}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{m.icon}</svg>
+            {m.label}
+          </button>
+        ))}
+      </div>
       <span className="hidden shrink-0 whitespace-nowrap px-1 text-xs text-slate-500 lg:inline" title="Number of tables in this design">
         {tableCount} {tableCount === 1 ? "table" : "tables"}
       </span>
@@ -315,7 +370,7 @@ export function MenuBar() {
         onClick={() => st.setPanelOpen(!panelOpen)}
         aria-pressed={panelOpen}
         aria-label="Toggle Properties panel"
-        title={`${panelOpen ? "Hide" : "Show"} Properties panel (Ctrl/⌘+B)`}
+        title={`${panelOpen ? "Hide" : "Show"} ${simStatus === "off" ? "Properties" : "Values"} panel (Ctrl/⌘+B)`}
         className="flex shrink-0 flex-col items-center rounded px-1 pb-0.5 pt-1 leading-none text-slate-500 hover:bg-slate-100 aria-pressed:text-slate-700"
       >
         <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
@@ -323,7 +378,7 @@ export function MenuBar() {
           <path d="M11.5 3v12" />
           {panelOpen && <rect x="11.5" y="3" width="4.5" height="12" fill="currentColor" stroke="none" opacity="0.35" />}
         </svg>
-        <span className="mt-0.5 text-[9px] font-medium">Properties</span>
+        <span className="mt-0.5 text-[9px] font-medium">{simStatus === "off" ? "Properties" : "Values"}</span>
       </button>
       </div>
       {/* Narrow screens: the search opens as a full-width field over the bar. */}

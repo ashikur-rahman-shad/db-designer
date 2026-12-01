@@ -1,10 +1,12 @@
 import { DEFAULT_SETTINGS, GRID, snap } from "./factory";
-import { indexName, isUniqueColumn } from "./model";
 import { textWidth, wrapText } from "./textMetrics";
-import type { Column, DesignData, DesignSettings, TableModel } from "./types";
+import { allColumns, indexName, isUniqueColumn, itemColumns } from "./model";
+import type { Column, ColumnGroup, DesignData, DesignSettings, TableItem, TableModel } from "./types";
 
 export const HEADER_H = 40;
 export const LINE_H = 14;
+/** Default indent (px) per nesting level of group content in the table detail view (setting `groupIndent`). */
+export const DETAIL_INDENT = 16;
 const KEY_MIN = 30;
 const MIN_WIDTH = 160;
 const CELL_PAD = 12; // 6px each side
@@ -15,9 +17,19 @@ export const rowHeight = (lines: number, pad = 16) => Math.ceil((Math.max(1, lin
 
 export type LayoutRow =
   | { type: "tabledesc"; id: string; top: number; height: number; lines: string[] }
-  | { type: "group"; id: string; top: number; height: number; collapsed: boolean; hiddenCount: number; descLines: string[] }
   | {
-      type: "column"; id: string; top: number; height: number; groupId?: string;
+      type: "group"; id: string; top: number; height: number; collapsed: boolean; hiddenCount: number; descLines: string[];
+      /** Number of enclosing groups shown (0 = a table-level group). */
+      depth: number;
+      /** The enclosing group shown, if any. */
+      parentId?: string;
+    }
+  | {
+      type: "column"; id: string; top: number; height: number;
+      /** The (innermost) group shown around the column, if any. */
+      groupId?: string;
+      /** Number of enclosing groups shown (0 = not in a group). */
+      depth: number;
       /** Key cell, one line each: PK, FK, then the UQ / NN / AI tags. */
       pk: boolean; fk: boolean; tags: string[];
       /** Text of the primary-key label: "PK", or "PK1", "PK2", ... for the members of a composite primary key. */
@@ -58,8 +70,15 @@ export type LayoutOptions = Pick<DesignSettings, "viewMode" | "showDescriptions"
   descriptionStyle?: "inline" | "column";
   /** Explicit set of collapsed group ids (overrides each group's own `collapsed` flag). */
   collapsedIds?: string[];
+  /** Minimum widths of the name / type cells (inline editing in the detail view needs room for its inputs). */
+  minWidths?: { name?: number; type?: number };
   /** Ids of columns / groups to show although the logical view or "Hide groups" would leave them out (search matches). */
   revealIds?: string[];
+  /**
+   * Indent (px) per nesting level of the content of a group (detail view). The name cell holds it: names move
+   * right with their depth, the type and later cells stay aligned. 0 / omitted (canvas): no indent.
+   */
+  indent?: number;
 };
 
 const TAG_FONT = 9;
@@ -153,26 +172,40 @@ export function layoutTable(table: TableModel, opts: LayoutOptions): TableLayout
     (mandatory.has("uq") && isUniqueColumn(table, c)) ||
     (mandatory.has("ai") && c.autoIncrement);
 
-  // 1. What is visible.
-  type Vis = { kind: "column"; c: Column } | { kind: "group"; g: (typeof table.items)[number] & { kind: "group" }; cols: Column[]; collapsed: boolean };
-  const vis: Vis[] = [];
-  for (const item of table.items) {
-    if (item.kind === "column") {
-      if (!(logical && !logicalVisible(item))) vis.push({ kind: "column", c: item });
-    } else if (flat && !reveal.has(item.id)) {
-      for (const c of item.columns) if (!(logical && !logicalVisible(c))) vis.push({ kind: "column", c });
-    } else {
-      const cols = logical ? item.columns.filter(logicalVisible) : item.columns;
-      if (logical && cols.length === 0 && !reveal.has(item.id)) continue;
-      vis.push({ kind: "group", g: item, cols, collapsed: opts.collapsedIds ? opts.collapsedIds.includes(item.id) : !opts.expandAll && item.collapsed });
+  // 1. What is visible: a tree of shown columns and groups (groups may contain groups).
+  type VisCol = { kind: "column"; c: Column; depth: number };
+  type VisGroup = { kind: "group"; g: ColumnGroup; children: Vis[]; count: number; collapsed: boolean; depth: number };
+  type Vis = VisCol | VisGroup;
+  const build = (items: TableItem[], depth: number): Vis[] => {
+    const out: Vis[] = [];
+    for (const item of items) {
+      if (item.kind === "column") {
+        if (!(logical && !logicalVisible(item))) out.push({ kind: "column", c: item, depth });
+      } else if (flat && !reveal.has(item.id)) {
+        out.push(...build(item.items, depth));
+      } else {
+        const children = build(item.items, depth + 1);
+        const count = countCols(children);
+        if (logical && count === 0 && !reveal.has(item.id)) continue;
+        out.push({ kind: "group", g: item, children, count, depth, collapsed: opts.collapsedIds ? opts.collapsedIds.includes(item.id) : !opts.expandAll && item.collapsed });
+      }
     }
-  }
-  const shown: Column[] = vis.flatMap((v) => (v.kind === "column" ? [v.c] : v.collapsed ? [] : v.cols));
+    return out;
+  };
+  const countCols = (vs: Vis[]): number => vs.reduce((n, v) => n + (v.kind === "column" ? 1 : v.count), 0);
+  const vis = build(table.items, 0);
+  // Every node of the tree, and the columns actually drawn (not under a collapsed group).
+  const walkAll = (vs: Vis[]): Vis[] => vs.flatMap((v) => (v.kind === "column" ? [v] : [v, ...walkAll(v.children)]));
+  const walkShown = (vs: Vis[]): VisCol[] => vs.flatMap((v) => (v.kind === "column" ? [v] : v.collapsed ? [] : walkShown(v.children)));
+  const allVis = walkAll(vis);
+  const shownVis = walkShown(vis);
+  const shown: Column[] = shownVis.map((v) => v.c);
+  const indent = Math.max(0, opts.indent ?? 0);
 
   // 2. Column widths from content.
   const kinds = indexKinds(table);
   // Members of a composite primary key are labelled PK1, PK2, ... in column order.
-  const pkCols = table.items.flatMap((i) => (i.kind === "group" ? i.columns : [i])).filter((c) => c.primaryKey);
+  const pkCols = allColumns(table).filter((c) => c.primaryKey);
   const pkLabelOf = (c: Column) => (!c.primaryKey ? "" : pkCols.length > 1 ? `PK${pkCols.indexOf(c) + 1}` : "PK");
   const hasDesc = opts.showDescriptions && shown.some((c) => c.description.trim());
   const hasEnum = shown.some((c) => enumOf(c, opts).length > 0);
@@ -186,8 +219,10 @@ export function layoutTable(table: TableModel, opts: LayoutOptions): TableLayout
     }),
   );
   const keyW = Math.max(KEY_MIN, Math.ceil(keyContent) + 10);
-  let nameW = Math.max(40, ...shown.map((c) => Math.ceil(textWidth(c.name, 12, { mono: true }) * (c.primaryKey ? 1.06 : 1)) + CELL_PAD));
-  let typeW = Math.max(30, ...shown.map((c) => Math.ceil(textWidth(c.dataType, 10, { mono: true })) + CELL_PAD));
+  // Indented names (detail view): the name cell holds the indent of the column's depth.
+  let nameW = Math.max(40, ...shownVis.map(({ c, depth }) => Math.ceil(textWidth(c.name, 12, { mono: true }) * (c.primaryKey ? 1.06 : 1)) + CELL_PAD + depth * indent));
+  nameW = Math.max(nameW, (opts.minWidths?.name ?? 0) + Math.max(0, ...shownVis.map((v) => v.depth * indent)));
+  let typeW = Math.max(30, opts.minWidths?.type ?? 0, ...shown.map((c) => Math.ceil(textWidth(c.dataType, 10, { mono: true })) + CELL_PAD));
 
   const longestDesc = hasDesc ? Math.max(...shown.flatMap((c) => c.description.split("\n").map((l) => textWidth(l, 10)))) : 0;
   const descWant = Math.max(DESC_MIN, Math.min(Math.ceil(longestDesc) + CELL_PAD, opts.maxDescWidth ?? 240));
@@ -211,7 +246,7 @@ export function layoutTable(table: TableModel, opts: LayoutOptions): TableLayout
 
   const sum = keyW + nameW + typeW + descW + enumW + detailsW;
   const headerMin = textWidth(table.name, 14, { bold: true }) + 28;
-  const groupMin = Math.max(0, ...vis.flatMap((v) => (v.kind === "group" ? [textWidth(v.g.name, 12, { bold: true }) + 56] : [])));
+  const groupMin = Math.max(0, ...allVis.flatMap((v) => (v.kind === "group" ? [textWidth(v.g.name, 12, { bold: true }) + 76 + v.depth * indent] : [])));
   const auto = table.autoWidth !== false;
   const width = auto
     ? Math.ceil(Math.max(MIN_WIDTH, headerMin, groupMin, sum) / GRID) * GRID
@@ -246,7 +281,7 @@ export function layoutTable(table: TableModel, opts: LayoutOptions): TableLayout
     y += height;
   }
 
-  const pushColumn = (c: Column, groupId?: string) => {
+  const pushColumn = (c: Column, depth: number, groupId?: string) => {
     const tags = tagsOf(c, opts, kinds);
     const pk = c.primaryKey;
     const fk = fkSet.has(c.id);
@@ -260,28 +295,28 @@ export function layoutTable(table: TableModel, opts: LayoutOptions): TableLayout
       ? Math.max(1, descLines.length, enumLines.length, keyLines, detailLines.length)
       : Math.max(1 + descLines.length + enumLines.length, keyLines, detailLines.length);
     const height = rowHeight(lines);
-    rows.push({ type: "column", id: c.id, top: y, height, groupId, pk, pkLabel: pkLabelOf(c), fk, tags, descLines, enumLines, detailLines });
+    rows.push({ type: "column", id: c.id, top: y, height, groupId, depth, pk, pkLabel: pkLabelOf(c), fk, tags, descLines, enumLines, detailLines });
     anchorY[c.id] = anchorFor(y, Math.min(height, 30));
     y += height;
   };
 
-  for (const v of vis) {
-    if (v.kind === "column") { pushColumn(v.c); continue; }
-    const descLines = opts.showDescriptions && v.g.description.trim() ? wrapText(v.g.description, width - 40, 10) : [];
-    const height = rowHeight(1 + descLines.length);
-    const top = y;
-    rows.push({ type: "group", id: v.g.id, top, height, collapsed: v.collapsed, hiddenCount: v.cols.length, descLines });
-    y += height;
-    for (const c of v.g.columns) {
-      if (v.collapsed || !v.cols.includes(c)) anchorY[c.id] = anchorFor(top, Math.min(height, 30));
-      else pushColumn(c, v.g.id);
+  const pushRows = (vs: Vis[], parentId?: string) => {
+    for (const v of vs) {
+      if (v.kind === "column") { pushColumn(v.c, v.depth, parentId); continue; }
+      const descLines = opts.showDescriptions && v.g.description.trim() ? wrapText(v.g.description, width - 40 - v.depth * indent, 10) : [];
+      const height = rowHeight(1 + descLines.length);
+      const top = y;
+      rows.push({ type: "group", id: v.g.id, top, height, collapsed: v.collapsed, hiddenCount: v.count, descLines, depth: v.depth, parentId });
+      y += height;
+      // Columns of the group that are not drawn (collapsed, or hidden by the logical view) attach to its header;
+      // the ones drawn below (at any depth) get their own anchor.
+      for (const c of itemColumns(v.g.items)) anchorY[c.id] = anchorFor(top, Math.min(height, 30));
+      if (!v.collapsed) pushRows(v.children, v.g.id);
     }
-  }
+  };
+  pushRows(vis);
   // Columns hidden by the logical view attach to the table header.
-  for (const item of table.items) {
-    const cs = item.kind === "column" ? [item] : item.columns;
-    for (const c of cs) if (!(c.id in anchorY)) anchorY[c.id] = headerAnchor;
-  }
+  for (const c of allColumns(table)) if (!(c.id in anchorY)) anchorY[c.id] = headerAnchor;
 
   if (!rows.some((r) => r.type !== "tabledesc")) {
     rows.push({ type: "empty", id: "empty", top: y, height: 30 });

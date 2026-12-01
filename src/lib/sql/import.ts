@@ -189,7 +189,9 @@ export function parseSql(sql: string): ImportResult {
     else if (!taggedGroups && curTableGroup) table.groupId = curTableGroup.id; // under a `-- @tablegroup` header
     tables.push(table);
 
-    let group: ColumnGroup | null = null;
+    // The open column groups, outermost first (`-- @group A > B` opens B inside A).
+    let stack: ColumnGroup[] = [];
+    const openGroup = (): ColumnGroup | null => stack[stack.length - 1] ?? null;
     const pend = new Directives();
     const pkCols: string[] = [];
     const uniqueCols: string[] = [];
@@ -198,32 +200,41 @@ export function parseSql(sql: string): ImportResult {
       const d = parseDirective(text);
       if (!d) {
         // Plain comment lines right after the `CREATE TABLE … (` line, set off by a blank line, describe the table.
-        if (!group && table.items.length === 0 && blockEndsBlank(at)) {
+        if (!openGroup() && table.items.length === 0 && blockEndsBlank(at)) {
           if (text.trim() || table.description) table.description = table.description ? `${table.description}\n${text.trim()}` : text.trim();
           return;
         }
         // A plain comment line under a group header describes the group.
-        const g = group as ColumnGroup | null;
-        if (g && g.columns.length === 0 && (text.trim() || g.description)) g.description = g.description ? `${g.description}\n${text.trim()}` : text.trim();
+        const g = openGroup();
+        if (g && g.items.length === 0 && (text.trim() || g.description)) g.description = g.description ? `${g.description}\n${text.trim()}` : text.trim();
         return;
       }
       switch (d.tag) {
         case "group": // `-- @group Name` or `-- @group Name (collapsed)`; `@group.begin: Name` is the older spelling
         case "group.begin": {
           const m = /^(.*?)\s*\(collapsed\)\s*$/i.exec(d.value);
-          group = newGroup({ name: (m ? m[1] : d.value).trim() || "group", collapsed: !!m });
-          table.items.push(group);
+          // `A > B > C`: a group inside the open groups A and B (reused when they are the ones open; otherwise
+          // created). The last name is always a new group.
+          const path = (m ? m[1] : d.value).split(">").map((x) => x.trim());
+          let k = 0;
+          while (k < path.length - 1 && k < stack.length && stack[k].name === path[k]) k++;
+          stack = stack.slice(0, k);
+          for (const name of path.slice(k)) {
+            const g = newGroup({ name: name || "group", collapsed: !!m });
+            (openGroup()?.items ?? table.items).push(g);
+            stack.push(g);
+          }
           pend.clear(); // clear any stale column tags
           break;
         }
         case "group.description":
-          if (group) group.description = group.description ? `${group.description}\n${d.value}` : d.value;
+          { const g = openGroup(); if (g) g.description = g.description ? `${g.description}\n${d.value}` : d.value; }
           break;
         case "group.collapsed":
-          if (group) group.collapsed = d.value.trim().toLowerCase() === "true";
+          { const g = openGroup(); if (g) g.collapsed = d.value.trim().toLowerCase() === "true"; }
           break;
-        case "group.end":
-          group = null;
+        case "group.end": // closes the innermost open group (its parent continues)
+          stack.pop();
           break;
         default:
           pend.add(d.tag, d.value);
@@ -236,12 +247,12 @@ export function parseSql(sql: string): ImportResult {
       while (i < toks.length && guard++ < 100000) {
         // A blank line ends the current column group.
         while (peek()?.type === "comment") {
-          if (group && blankBefore(i)) group = null;
+          if (stack.length && blankBefore(i)) stack = [];
           applyComment(toks[i].value, i);
           i++;
         }
         if (isP(peek(), ")")) { i++; break; }
-        if (group && blankBefore(i)) group = null;
+        if (stack.length && blankBefore(i)) stack = [];
 
         const start = i;
         const after: number[] = [];
@@ -262,7 +273,7 @@ export function parseSql(sql: string): ImportResult {
         const take = (k: number) => {
           if (k > 0 && toks[k - 1].type !== "comment" && sameLine(k - 1, k)) notes.push(toks[k].value.trim());
           else {
-            if (group && blankBefore(k)) group = null;
+            if (stack.length && blankBefore(k)) stack = [];
             applyComment(toks[k].value, k);
           }
         };
@@ -428,8 +439,7 @@ export function parseSql(sql: string): ImportResult {
           this.k++;
         }
 
-        if (group) (group as ColumnGroup).columns.push(col);
-        else table.items.push(col);
+        (openGroup()?.items ?? table.items).push(col);
         return col;
       }
     }

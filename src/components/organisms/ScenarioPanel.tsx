@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { duplicateTxRowIds, scenarioBlocks, transactionRows } from "@/domain/model";
 import type { Scenario } from "@/domain/types";
 import { animateView } from "@/lib/animateView";
-import { type ScenarioFocus, useEditor, useScenarioFocus } from "@/store/editorStore";
+import { type ScenarioFocus, useEditor, useScenarioFocus, useReadOnly } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { DummyRowDetail } from "./DummyRowDetail";
@@ -51,7 +51,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function ScenarioPanel() {
   const open = useEditor((s) => s.scenarioPanelOpen);
   const data = useEditor((s) => s.data);
-  const viewing = useEditor((s) => s.viewing);
+  const readOnly = useReadOnly();
   const selection = useEditor((s) => s.selection);
   const [width, setWidth, saveWidth] = usePanelWidth();
   const [shownDesc, setShownDesc] = useState<string[]>([]);
@@ -79,6 +79,7 @@ export function ScenarioPanel() {
   const selectedGroupId = selection?.type === "scenarioGroup" ? selection.id : null;
 
   return (
+    <>
     <aside aria-label="Scenarios panel" style={{ width }} className="relative flex shrink-0 flex-col border-r border-slate-200 bg-white">
       <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-3 py-2">
         <h2 className="text-sm font-bold">Scenarios</h2>
@@ -96,12 +97,12 @@ export function ScenarioPanel() {
             >{anyOpen ? "Collapse all" : "Expand all"}</Button>
           )}
           <IconButton
-            disabled={!!viewing}
+            disabled={readOnly}
             onClick={() => { const id = st.addScenarioGroup(); st.select({ type: "scenarioGroup", id }); st.setPanelOpen(true); }}
             title="New scenario group (edit it in the Properties panel)" aria-label="New scenario group"
           >{FOLDER_PLUS}</IconButton>
           <IconButton
-            disabled={!!viewing}
+            disabled={readOnly}
             onClick={() => { const id = st.addScenario(); st.select({ type: "scenario", id }); st.setPanelOpen(true); }}
             title="New scenario (edit it in the Properties panel)" aria-label="New scenario"
           >＋</IconButton>
@@ -162,7 +163,6 @@ export function ScenarioPanel() {
           </p>
         )}
       </div>
-      {rowDetail && <DummyRowDetail key={rowDetail.rowId} tableId={rowDetail.tableId} rowId={rowDetail.rowId} onClose={closeRowDetail} />}
       {/* Resize handle: drag the right edge (double-click resets). */}
       <div
         role="separator" aria-orientation="vertical" aria-label="Resize Scenarios panel" aria-valuenow={width} aria-valuemin={MIN_W} aria-valuemax={MAX_W}
@@ -182,6 +182,9 @@ export function ScenarioPanel() {
         }}
       />
     </aside>
+    {/* The row preview is a panel of its own beside this one: it pushes the canvas aside instead of covering it. */}
+    {rowDetail && <DummyRowDetail key={rowDetail.rowId} tableId={rowDetail.tableId} rowId={rowDetail.rowId} onClose={closeRowDetail} />}
+    </>
   );
 }
 

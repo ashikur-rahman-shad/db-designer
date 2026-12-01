@@ -1,5 +1,5 @@
-import { allColumns, findColumn, indexName } from "@/domain/model";
-import type { Column, DesignData, DesignMeta, TableModel } from "@/domain/types";
+import { allColumns, findColumn, indexName, itemColumns } from "@/domain/model";
+import type { Column, ColumnGroup, DesignData, DesignMeta, TableModel } from "@/domain/types";
 
 /** Marker line that identifies SQL written by this tool (see docs/SQL_COMMENT_PROTOCOL.md). */
 export const PROTOCOL_VERSION = 1;
@@ -187,21 +187,28 @@ function tableSql(t: TableModel, o: SqlExportOptions): string {
     rows.push(columnRow(c, singlePk, o, block));
   };
 
+  // A table-level group with everything in it (sub-groups included) is one block. A sub-group's header names its
+  // path (`-- @group A > B`); a parent's columns after a sub-group follow one `-- @group.end` per level closed.
+  let openDepth = 0; // groups open after the last row written
+  let pending: string[] = []; // header lines for the next row
+  const push = (r: Row) => { r.head = [...pending, ...r.head]; pending = []; rows.push(r); };
+  const writeGroup = (g: ColumnGroup, path: string[]) => {
+    const names = [...path, g.name];
+    pending.push(`  -- @group ${names.join(" > ")}`, ...plainLines(g.description, "  "));
+    openDepth = names.length;
+    if (g.items.length === 0) push({ block, head: [], text: "", note: "" });
+    for (const it of g.items) {
+      if (it.kind === "group") { writeGroup(it, names); continue; }
+      for (; openDepth > names.length; openDepth--) pending.push("  -- @group.end");
+      push(columnRow(it, singlePk, o, block));
+    }
+  };
   for (const item of t.items) {
     if (item.kind === "column") { ungrouped(item); continue; }
-    if (!o.columnGroups) { item.columns.forEach(ungrouped); continue; }
+    if (!o.columnGroups) { itemColumns(item.items).forEach(ungrouped); continue; }
     block++;
     open = false;
-    const head = [
-      `  -- @group ${item.name}`,
-      ...plainLines(item.description, "  "),
-    ];
-    if (item.columns.length === 0) rows.push({ block, head, text: "", note: "" });
-    item.columns.forEach((c, i) => {
-      const r = columnRow(c, singlePk, o, block);
-      if (i === 0) r.head = head;
-      rows.push(r);
-    });
+    writeGroup(item, []);
   }
   // Composite primary key: one table constraint over all key columns, in column order.
   if (pks.length > 1) {

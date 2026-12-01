@@ -11,8 +11,8 @@ src/
     api/designs/...       GET/POST list+create, GET/PUT/DELETE by id
   components/             Atomic design
     atoms/                Button, IconButton, TextInput, TextArea, SelectInput, Chip, Checkbox, Label
-    molecules/            Field, Modal, MenuDropdown, ColorPicker, ColumnEditor, DesignCard, DesignMetaForm
-    organisms/            Canvas, TableNode (position/drag/resize), TableCard (presentational table, also used by TableDetailPanel), RelationshipLayer, SidePanel, TablePropertiesPanel,
+    molecules/            Field, Modal, MenuDropdown, ColorPicker, ColumnEditor, ForeignKeyPicker, DesignCard, DesignMetaForm
+    organisms/            Canvas, TableNode (position/drag/resize), TableCard (presentational table, also used by TableDetailPanel, where InlineRowEditor edits a double-clicked column / group row or the header in place, and RowGutters lets rows be dragged by pressing on them away from text (no buttons); drop positions come from domain/rowDrag), RelationshipLayer, SidePanel, TablePropertiesPanel,
                           RelationshipPanel, MenuBar, SettingsModal, ImportModal, ExportSqlModal, DesignInfoModal
     templates/            DesignListTemplate, EditorTemplate (page-level composition, autosave)
   domain/                 Pure TypeScript, no React/DOM: types, factories, layout metrics, routing
@@ -26,7 +26,9 @@ molecules are prop-driven; organisms/templates may use the store.
 ## Data model (`src/domain/types.ts`)
 `Design { id, name, shortDescription, longDescription, data }` where `data: DesignData`:
 - `tables[]` – `{ id, name, description, color, x, y, width, items[] }`; `items` is the ordered list of **columns and groups**
-  (`kind: "column" | "group"`; a group holds `columns[]`). This nesting makes custom order and optional grouping trivial.
+  (`kind: "column" | "group"`; a group holds its own `items[]`, so groups can contain groups — older data with a group's
+  `columns[]` is read into `items` by `normalizeDesignData`). Tree helpers live in `domain/model.ts` (`allColumns`, `allGroups`,
+  `findGroup`, `locateItem`, `groupPath`, `detachItem`, `groupChoices`). This nesting makes custom order and optional grouping trivial.
 - `tableGroups[]` – `{ id, name, description }`: named sets of tables; a table points to one via `groupId` (null = ungrouped). Separate from the
   *column* groups that live inside `table.items`. Deleting a group clears `groupId` on its tables; on import dangling ids are dropped.
 - `relationships[]` – a foreign key `from` (child column) → `to` (parent column), with `onDelete`, `onUpdate`, `label`, `bend`.
@@ -46,6 +48,12 @@ SQLite tables:
   – immutable snapshots. `version = MAX(version) + 1` per design, computed inside a transaction (`server/versionRepository.ts`).
   "Modified since version" is computed by comparing the current state with the latest snapshot's content (not by timestamps).
 API: `POST /api/designs/:id/duplicate` (copy of the latest state, no versions), `GET/POST /api/designs/:id/versions`, `GET /api/designs/:id/versions/:n`, `POST /api/designs/:id/versions/:n/restore`.
+Modes (top bar): **Edit**, **View** and **Simulate**. The store's `mode` is `"edit" | "view"` (view state, never saved);
+Simulate is `simulation.status`. `isReadOnly(s)` (= an old version is open, View mode, or the simulation is on) makes `mutate()`
+and undo / redo refuse every edit, and components read it with `useReadOnly()` to offer none: no table drag / resize, no line
+bend or label drag, no inline editing or row dragging in the table view, disabled Properties / dummy-data fieldsets and add
+buttons. Selecting, searching, opening tables, folding groups and the view settings still work.
+
 Viewing an old version: the page reads `?version=N` and passes that snapshot to `EditorTemplate` with `viewing`; the store then sets
 `viewing`, `mutate()` ignores everything except view-only actions (and never bumps `rev`), and `saveNow()` returns false while
 `viewing` is set, so autosave can never overwrite the latest state. `EditorTemplate` loads the store in a layout effect and renders
@@ -61,6 +69,9 @@ anchor their lines to the group header / table header, so lines never point into
 `layoutTable` is the single source of truth for the tabular layout: column widths (from content, or the fixed width),
 wrapped text (`domain/textMetrics.ts`, a deterministic DOM-free estimator so server and client agree), row heights (rounded
 to the grid) and line anchors. `TableCard` renders the pre-wrapped lines verbatim, so drawing and routing always agree.
+Layout rows carry their nesting `depth` (and `groupId` / `parentId` of the enclosing group). With `LayoutOptions.indent` (the
+table view passes `DETAIL_INDENT`) the name cell makes room for `depth * indent` px, and `TableCard` (same `indent` prop) shifts
+each nested row right by that much, so a group's content sits a little to the right of its header; type and later cells stay aligned.
 `LayoutOptions.descriptionStyle` is `"inline"` (canvas default: description lines, then enum pills, under the name, spanning the name+type cells) or `"column"` (table view: description and enum values each get a column; `detail` adds a details column). The key cell is stacked (PK / FK / UQ NN AI), so FK columns must be passed in (`fkColumnIds`). `collapsedIds` lets the dialog collapse groups independently of the stored flags.
 Toggling attributes/descriptions or the width mode therefore changes table sizes and line anchors consistently. `layoutTable(table, { expandAll: true })` ignores logical view / collapsed groups (table view).
 
@@ -84,7 +95,7 @@ row -> column / group); `SidePanel` renders the full `TablePropertiesPanel`, or 
 ## Drag & drop (Properties panel)
 HTML5 drag events on the grip handles. `TablePropertiesPanel` turns the hovered row + cursor position into a plan
 `{ container: groupId | null, before: id | null }` and calls the store action `moveNode`, which removes the node and inserts it
-before `before` in the target container (groups are rejected as targets for groups). Covered by `store/moveNode.test.ts`.
+before `before` in the target container (a group is never moved into itself or one of its sub-groups). Covered by `store/moveNode.test.ts`.
 
 ## Line routing (`domain/routing.ts`)
 `routeRelationship` produces orthogonal points only:
@@ -112,6 +123,27 @@ Viewport (pan/zoom) and selection are not persisted.
 - JSON protocol: `docs/JSON_PROTOCOL.md` is the normative description; `lib/jsonValidate.ts` implements its consistency rules and `lib/jsonProtocol.test.ts` parses the document's own example and checks the documented defaults / importer behaviour against the code.
 - JSON (`lib/json.ts`): `{ format: "dbdesigner", version: 1, design, tableGroups[], tables[] (with x,y,width,height), relationships[] (with route.points, sides), scenarios[] (with groupId), scenarioGroups[] }` — no settings.
   Route data is informational on export; on import routes are recomputed from `bend` and table positions.
+
+## Database simulation
+The **Simulate** button (menu bar) builds a real SQLite database from the design: `data/simulation/<design id>.db`
+(next to the design database, so `DB_PATH` moves it too; ignored by git). `lib/sql/sqlite.ts` is pure: `sqlitePlan` maps the
+design to SQLite (types kept as written, the single auto-increment PK becomes `INTEGER PRIMARY KEY AUTOINCREMENT`, enum
+values become `CHECK … IN`, common defaults such as `NOW()` / `gen_random_uuid()` are translated, foreign keys to non-unique
+columns are left out with a note), `sqliteSchemaText` is the schema fingerprint, `seedStatements` replays the dummy rows in
+step order (update / delete use the `where`, else the PK values; never a table-wide change).
+`server/simulation.ts` creates / keeps / rebuilds the file: it is rebuilt only when the fingerprint (stored in its
+`_dbd_simulation` table) differs — positions, colors, descriptions, groups, scenarios and dummy data do not count — or on
+"Reset data". Expressions SQLite rejects are dropped one by one with a note; the build happens in a temp file that is then
+renamed. Deleting a design deletes its simulation file.
+API: `POST /api/designs/:id/simulation` (`{ reset? }`), `POST …/simulation/query` (`{ sql }`, several statements, at most
+1000 rows per result), `GET …/simulation/rows?table&page&size`, `POST …/simulation/rows` (`{ table, values }`).
+Client: `lib/simulationApi.ts` (`useSimPage` pages a table); store `simulation { status, info, dataRev }` (view state).
+The left and right panels each keep one shown / hidden state across both modes (`scenarioPanelOpen`, `panelOpen`). While it is on, `SidePanel` renders `SimTablePanel` (the selected table's rows, compact and
+paged; the menu button reads "Values"), the left panel is `SqlPanel` instead of the Scenarios panel (the left menu
+button reads "SQL"; Ctrl/⌘+Shift+B toggles it; tabs from `lib/sqlTabs.ts`: each tab has its own query and result; texts
+kept per design in localStorage), and the opened table (`detailTableId`; double-click a table) shows
+`SimulationDataView` (paged rows, `SimRowFormModal` to insert) instead of `TableDetailPanel` — turning the simulation off
+shows the same table's table view. Covered by `server/simulation.test.ts` (temp `DB_PATH`).
 
 ## Data dictionary
 `lib/dataDictionary.ts` builds the document as **blocks** (heading, paragraph, table...). Table blocks keep their header/rows.

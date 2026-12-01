@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { current, original } from "immer";
 import { immer } from "zustand/middleware/immer";
 import { GRID, newColumn, newDummyRow, newGroup, newIndex, newRelationship, newScenario, newScenarioGroup, newTable, newTableGroup, snap } from "@/domain/factory";
-import { findColumn, pruneDummyValues, pruneIndexes, pruneRelationships, scenarioGroupTxNos, scenarioTableIds } from "@/domain/model";
+import { allColumns, allGroups, detachItem, findColumn, findGroup, hasItem, itemGroups, locateItem, pruneDummyValues, pruneIndexes, pruneRelationships, scenarioGroupTxNos, scenarioTableIds } from "@/domain/model";
+import type { SimulationInfo } from "@/lib/simulationTypes";
 import { DEFAULT_UNDO_LIMIT, DEFAULT_VIEW_OPTIONS, MAX_UNDO_LIMIT, normalizeViewOptions, pickViewSettings, settingsOf, type ViewOptions } from "@/domain/viewOptions";
 import type {
   Column, ColumnGroup, Design, DesignData, DesignMeta, DesignSettings, DummyRow, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableItem, TableModel, VersionInfo, ViewingVersion,
@@ -78,6 +79,16 @@ export function normalizeUndoLimit(v: unknown, fallback = DEFAULT_UNDO_LIMIT): n
   return typeof v === "number" && Number.isFinite(v) ? Math.min(MAX_UNDO_LIMIT, Math.max(0, Math.round(v))) : fallback;
 }
 
+/** Where a new column / group goes in its container: "start", "end", or right after the item with id `after`. */
+export type InsertPlace = "start" | "end" | { after: string };
+
+/** Inserts `item` into `list` at `place` (at the end when `place` is omitted or its `after` item is not in the list). */
+function insertAt(list: TableItem[], item: TableItem, place: InsertPlace = "end"): void {
+  if (place === "start") { list.unshift(item); return; }
+  const at = place === "end" ? -1 : list.findIndex((i) => i.id === place.after);
+  list.splice(at < 0 ? list.length : at + 1, 0, item);
+}
+
 function selectionStillValid(sel: Selection, data: DesignData): boolean {
   if (!sel) return true;
   if (sel.type === "relationship") return data.relationships.some((r) => r.id === sel.id);
@@ -87,7 +98,7 @@ function selectionStillValid(sel: Selection, data: DesignData): boolean {
   if (!("tableId" in sel)) return data.tables.some((x) => x.id === sel.id);
   const t = data.tables.find((x) => x.id === sel.tableId);
   if (!t) return false;
-  return t.items.some((i) => i.id === sel.id || (i.kind === "group" && i.columns.some((c) => c.id === sel.id)));
+  return hasItem(t, sel.id);
 }
 
 /** Which parts of the table Properties panel are collapsed (view state, shared by all tables, never saved). */
@@ -101,7 +112,26 @@ export interface PanelCollapse {
 
 export type DetailTab = "structure" | "data";
 
+/**
+ * Database simulation (view state, never saved). While it is on, the Properties panel shows the selected table's rows,
+ * the left panel is the SQL panel instead of the Scenarios panel (same shown / hidden state), and opening a table (double-click) shows its rows instead of the table view.
+ */
+export interface SimulationState {
+  status: "off" | "starting" | "on";
+  /** The simulation database as last started / rebuilt. */
+  info: SimulationInfo | null;
+  /** Bumped whenever the simulation data may have changed (an insert, a query): open data views reload. */
+  dataRev: number;
+}
+
 export type SaveStatus = "saved" | "dirty" | "saving" | "error";
+
+/**
+ * Editor mode (top bar): Edit changes the design; View only looks (nothing can be edited, moved or dragged; selecting,
+ * searching, opening tables, folding groups and the view itself still work). Simulate is the database simulation
+ * (`simulation.status`), which is read-only for the design too.
+ */
+export type EditorMode = "edit" | "view";
 
 interface EditorState {
   id: string;
@@ -140,8 +170,15 @@ interface EditorState {
   redo(): void;
   /** Set while an old version is open: the editor is read-only and never saves. */
   viewing: ViewingVersion | null;
+  /** Edit or View (see `EditorMode`; a view state, never saved). Simulate is `simulation.status`. */
+  mode: EditorMode;
+  setMode(mode: EditorMode): void;
 
   openDetail(id: string | null): void;
+  simulation: SimulationState;
+  setSimulation(patch: Partial<SimulationState>): void;
+  /** Tell open data views that the simulation data changed. */
+  bumpSimulationData(): void;
   /** Relationship under the pointer (line or label): both drawing layers highlight it. */
   hoverRelId: string | null;
   setHoverRel(id: string | null): void;
@@ -183,7 +220,8 @@ interface EditorState {
   deleteTables(ids: string[]): void;
   deleteTable(id: string): void;
 
-  addColumn(tableId: string, groupId?: string): string;
+  /** Adds a column to the table / group `groupId`: at `place` in it (default: at the end). Returns its id. */
+  addColumn(tableId: string, groupId?: string | null, place?: InsertPlace): string;
   updateColumn(tableId: string, colId: string, patch: Partial<Omit<Column, "id" | "kind">>): void;
   deleteColumn(tableId: string, colId: string): void;
   /** Add an index on the given columns (default: none yet; the caller then picks columns). */
@@ -192,18 +230,19 @@ interface EditorState {
   deleteIndex(tableId: string, indexId: string): void;
   /** Make exactly these columns (in table order) the primary key: more than one = a composite primary key. */
   setPrimaryKey(tableId: string, columnIds: string[]): void;
-  /** Reorder a column within its container (table root or group). */
+  /** Reorder a column (or group) within its container (table root or group). */
   moveColumn(tableId: string, colId: string, dir: -1 | 1): void;
   /**
-   * Move a column (or a top-level group) into `containerId` (a group id, or null for the table root),
-   * placing it before `beforeId` (null = at the end). Groups cannot be nested.
+   * Move a column or a group into `containerId` (a group id, or null for the table root), placing it before
+   * `beforeId` (null = at the end). Groups may be nested, but never into themselves or one of their sub-groups.
    */
   moveNode(tableId: string, nodeId: string, containerId: string | null, beforeId: string | null): void;
   moveColumnToGroup(tableId: string, colId: string, groupId: string | null): void;
 
-  addGroup(tableId: string): void;
+  /** Adds a group to the table, or to group `parentId` (a sub-group): at `place` in it (default: at the end). Returns its id. */
+  addGroup(tableId: string, parentId?: string | null, place?: InsertPlace): string;
   updateGroup(tableId: string, groupId: string, patch: Partial<Pick<ColumnGroup, "name" | "description" | "collapsed">>): void;
-  /** Removes the group; its columns are kept and become ungrouped. */
+  /** Removes the group; its columns and sub-groups are kept, one level up. */
   deleteGroup(tableId: string, groupId: string): void;
   moveItem(tableId: string, itemId: string, dir: -1 | 1): void;
 
@@ -238,6 +277,17 @@ interface EditorState {
   setTableGroup(tableId: string, groupId: string | null): void;
 }
 
+/**
+ * True when the design cannot be changed: an old version is open, the editor is in View mode, or the simulation is
+ * on (it only reads the design). Every edit is refused then, and the UI offers none (no inputs, drags or editors).
+ */
+export function isReadOnly(s: Pick<EditorState, "viewing" | "mode" | "simulation">): boolean {
+  return !!s.viewing || s.mode === "view" || s.simulation.status !== "off";
+}
+
+/** `isReadOnly` of the current state, for components. */
+export const useReadOnly = () => useEditor(isReadOnly);
+
 export const useEditor = create<EditorState>()(
   immer((set, get) => {
     let lastEditAt = 0;
@@ -249,8 +299,8 @@ export const useEditor = create<EditorState>()(
     const transient = (fn: (s: EditorState) => void) => set((s) => { fn(s); });
     const mutate = (fn: (s: EditorState) => void, opts: { localInViewing?: boolean } = {}) =>
       set((s) => {
-        // An old version is read-only: only `localInViewing` changes may apply (locally, never saved).
-        if (s.viewing) {
+        // Read-only (an old version, View mode, the simulation): only `localInViewing` changes may apply (locally, never saved).
+        if (isReadOnly(s)) {
           if (opts.localInViewing) fn(s);
           return;
         }
@@ -274,15 +324,15 @@ export const useEditor = create<EditorState>()(
     /** Step back (`past`) or forward (`future`) in the history. A step is a persisted change like any edit. */
     const travel = (dir: "past" | "future") => {
       const cur = get();
-      if (cur.viewing || cur.undoLimit <= 0 || cur[dir].length === 0) return;
+      if (isReadOnly(cur) || cur.undoLimit <= 0 || cur[dir].length === 0) return;
       set((s) => {
         const stack = dir === "past" ? s.past : s.future;
         const target = current(stack.pop()!);
         (dir === "past" ? s.future : s.past).push({ meta: original(s.meta) ?? s.meta, data: original(s.data) ?? s.data });
         const data = structuredClone(target.data);
         // View state is not undone: keep which column groups are collapsed (settings are not part of the design at all).
-        const collapsed = new Map(s.data.tables.flatMap((t) => t.items.flatMap((i) => (i.kind === "group" ? [[i.id, i.collapsed] as const] : []))));
-        for (const t of data.tables) for (const i of t.items) if (i.kind === "group") i.collapsed = collapsed.get(i.id) ?? true;
+        const collapsed = new Map(s.data.tables.flatMap((t) => allGroups(t).map((g) => [g.id, g.collapsed] as const)));
+        for (const t of data.tables) for (const g of allGroups(t)) g.collapsed = collapsed.get(g.id) ?? true;
         s.data = data;
         s.meta = structuredClone(target.meta);
         if (!selectionStillValid(s.selection, data)) s.selection = null;
@@ -333,6 +383,8 @@ export const useEditor = create<EditorState>()(
       versionInfo: { latest: 0, changedSinceVersion: true },
       updatedAt: new Date().toISOString(),
       viewing: null,
+      mode: "edit",
+      setMode: (mode) => set((s) => { s.mode = mode; }),
       past: [],
       future: [],
       undoLimit: DEFAULT_UNDO_LIMIT,
@@ -347,19 +399,24 @@ export const useEditor = create<EditorState>()(
       setVersionInfo: (v) => set((s) => { s.versionInfo = v; }),
       setPanelOpen: (open) => set((s) => { s.panelOpen = open; }),
       openDetail: (id) => set((s) => { if (id !== s.detailTableId) s.detailTab = "structure"; s.detailTableId = id; }),
+      simulation: { status: "off", info: null, dataRev: 0 },
+      setSimulation: (patch) => set((s) => { Object.assign(s.simulation, patch); }),
+      bumpSimulationData: () => set((s) => { s.simulation.dataRev++; }),
 
       load: (d, versionInfo, viewing, viewOptions) =>
         set((s) => {
           const vo = viewOptions ?? normalizeViewOptions({ ...s.settings, panelOpen: s.panelOpen, scenarioPanelOpen: s.scenarioPanelOpen, undoLimit: s.undoLimit });
           if (versionInfo) s.versionInfo = versionInfo;
           s.viewing = viewing ?? null;
+          // Another design (or version): its simulation has to be started again.
+          if (s.id !== d.id || s.viewing) s.simulation = { status: "off", info: null, dataRev: 0 };
           s.id = d.id;
           s.updatedAt = d.updatedAt;
           s.meta = { name: d.name, shortDescription: d.shortDescription, longDescription: d.longDescription };
           const data = structuredClone(d.data);
           s.settings = settingsOf(vo);
           // Diagrams open with their column groups collapsed (a view state, not saved with the design).
-          for (const t of data.tables) for (const i of t.items) if (i.kind === "group") i.collapsed = true;
+          for (const t of data.tables) for (const g of allGroups(t)) g.collapsed = true;
           s.data = data;
           s.panelOpen = vo.panelOpen;
           s.scenarioPanelOpen = vo.scenarioPanelOpen;
@@ -436,17 +493,17 @@ export const useEditor = create<EditorState>()(
           s.selection = null;
         }),
 
-      addColumn: (tableId, groupId) => {
+      addColumn: (tableId, groupId, place) => {
         const c = newColumn({ name: "column" });
         mutate((s) => {
           const t = table(s, tableId);
           if (!t) return;
-          const all = t.items.flatMap((i) => (i.kind === "group" ? i.columns : [i]));
+          const all = allColumns(t);
           let n = all.length + 1;
           while (all.some((o) => o.name === `column_${n}`)) n++;
           c.name = `column_${n}`;
-          const g = groupId ? t.items.find((i): i is ColumnGroup => i.kind === "group" && i.id === groupId) : undefined;
-          (g ? g.columns : t.items).push(c);
+          const g = groupId ? findGroup(t, groupId) : undefined;
+          insertAt(g ? g.items : t.items, c, place);
         });
         return c.id;
       },
@@ -459,8 +516,8 @@ export const useEditor = create<EditorState>()(
         mutate((s) => {
           const t = table(s, tableId);
           if (!t) return;
-          t.items = t.items.filter((i) => i.id !== colId);
-          t.items.forEach((i) => { if (i.kind === "group") i.columns = i.columns.filter((c) => c.id !== colId); });
+          if (!findColumn(t, colId)) return;
+          detachItem(t, colId);
           pruneIndexes(t);
           pruneDummyValues(t);
           pruneRelationships(s.data);
@@ -485,7 +542,7 @@ export const useEditor = create<EditorState>()(
           const t = table(s, tableId);
           if (!t) return;
           const want = new Set(columnIds);
-          for (const i of t.items) for (const c of i.kind === "group" ? i.columns : [i]) {
+          for (const c of allColumns(t)) {
             const pk = want.has(c.id);
             c.primaryKey = pk;
             if (pk) c.notNull = true;
@@ -495,30 +552,26 @@ export const useEditor = create<EditorState>()(
         mutate((s) => {
           const t = table(s, tableId);
           if (!t) return;
-          const container: { id: string }[] =
-            t.items.some((i) => i.id === colId) ? t.items
-              : (t.items.find((i) => i.kind === "group" && i.columns.some((c) => c.id === colId)) as ColumnGroup).columns;
-          const idx = container.findIndex((c) => c.id === colId);
-          const to = idx + dir;
-          if (to < 0 || to >= container.length) return;
-          [container[idx], container[to]] = [container[to], container[idx]];
+          const at = locateItem(t, colId);
+          if (!at) return;
+          const { list, index } = at;
+          const to = index + dir;
+          if (to < 0 || to >= list.length) return;
+          [list[index], list[to]] = [list[to], list[index]];
         }),
       moveNode: (tableId, nodeId, containerId, beforeId) =>
         mutate((s) => {
           const t = table(s, tableId);
           if (!t || beforeId === nodeId || containerId === nodeId) return;
-          let node: TableItem | undefined = t.items.find((i) => i.id === nodeId);
-          if (!node) {
-            for (const g of t.items) {
-              if (g.kind === "group") { node = g.columns.find((c) => c.id === nodeId); if (node) break; }
-            }
-          }
-          if (!node || (node.kind === "group" && containerId)) return;
-          const target = containerId ? t.items.find((i): i is ColumnGroup => i.kind === "group" && i.id === containerId) : undefined;
+          const from = locateItem(t, nodeId);
+          if (!from) return;
+          const node = from.list[from.index];
+          const target = containerId ? findGroup(t, containerId) : undefined;
           if (containerId && !target) return;
-          t.items = t.items.filter((i) => i.id !== nodeId);
-          t.items.forEach((i) => { if (i.kind === "group") i.columns = i.columns.filter((c) => c.id !== nodeId); });
-          const list: TableItem[] = target ? target.columns : t.items;
+          // A group cannot go into itself or into one of its own sub-groups.
+          if (target && node.kind === "group" && (target.id === node.id || itemGroups(node.items).some((g) => g.id === target.id))) return;
+          detachItem(t, nodeId);
+          const list: TableItem[] = target ? target.items : t.items;
           const at = beforeId ? list.findIndex((x) => x.id === beforeId) : -1;
           list.splice(at < 0 ? list.length : at, 0, node);
         }),
@@ -529,23 +582,29 @@ export const useEditor = create<EditorState>()(
           const col = findColumn(t, colId);
           if (!col) return;
           const copy = { ...col };
-          t.items = t.items.filter((i) => i.id !== colId);
-          t.items.forEach((i) => { if (i.kind === "group") i.columns = i.columns.filter((c) => c.id !== colId); });
-          const g = groupId ? t.items.find((i): i is ColumnGroup => i.kind === "group" && i.id === groupId) : undefined;
-          (g ? g.columns : t.items).push(copy);
+          detachItem(t, colId);
+          const g = groupId ? findGroup(t, groupId) : undefined;
+          (g ? g.items : t.items).push(copy);
         }),
 
-      addGroup: (tableId) =>
+      addGroup: (tableId, parentId = null, place) => {
+        const g = newGroup();
         mutate((s) => {
           const t = table(s, tableId);
           if (!t) return;
-          const n = t.items.filter((i) => i.kind === "group").length + 1;
-          t.items.push(newGroup({ name: `group_${n}` }));
-        }),
+          const all = allGroups(t);
+          let n = all.length + 1;
+          while (all.some((o) => o.name === `group_${n}`)) n++;
+          g.name = `group_${n}`;
+          const parent = parentId ? findGroup(t, parentId) : undefined;
+          insertAt(parent ? parent.items : t.items, g, place);
+        });
+        return g.id;
+      },
       updateGroup: (tableId, groupId, patch) => {
         const apply = (s: EditorState) => {
-          const g = table(s, tableId)?.items.find((i) => i.id === groupId);
-          if (g && g.kind === "group") Object.assign(g, patch);
+          const g = findGroup(table(s, tableId), groupId);
+          if (g) Object.assign(g, patch);
         };
         // Collapsing is view state: not an edit, not saved.
         if (Object.keys(patch).every((k) => k === "collapsed")) transient(apply);
@@ -555,19 +614,21 @@ export const useEditor = create<EditorState>()(
         mutate((s) => {
           const t = table(s, tableId);
           if (!t) return;
-          const idx = t.items.findIndex((i) => i.id === groupId);
-          const g = t.items[idx];
-          if (!g || g.kind !== "group") return;
-          t.items.splice(idx, 1, ...g.columns);
+          const at = locateItem(t, groupId);
+          const g = at?.list[at.index];
+          if (!at || !g || g.kind !== "group") return;
+          at.list.splice(at.index, 1, ...g.items);
         }),
       moveItem: (tableId, itemId, dir) =>
         mutate((s) => {
           const t = table(s, tableId);
           if (!t) return;
-          const idx = t.items.findIndex((i) => i.id === itemId);
-          const to = idx + dir;
-          if (idx < 0 || to < 0 || to >= t.items.length) return;
-          [t.items[idx], t.items[to]] = [t.items[to], t.items[idx]];
+          const at = locateItem(t, itemId);
+          if (!at) return;
+          const { list, index } = at;
+          const to = index + dir;
+          if (to < 0 || to >= list.length) return;
+          [list[index], list[to]] = [list[to], list[index]];
         }),
 
       addDummyRow: (tableId, init = {}) => {
@@ -649,7 +710,7 @@ export const useEditor = create<EditorState>()(
 
       setAllColumnGroupsCollapsed: (collapsed) =>
         transient((s) => {
-          for (const t of s.data.tables) for (const i of t.items) if (i.kind === "group") i.collapsed = collapsed;
+          for (const t of s.data.tables) for (const g of allGroups(t)) g.collapsed = collapsed;
         }),
 
       addTableGroup: (name, description = "") => {

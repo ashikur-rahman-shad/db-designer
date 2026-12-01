@@ -153,7 +153,7 @@ holds the cell text per column id; a missing key = `NULL` (for a create). Values
 
 #### Column group — `"kind": "group"`
 
-A collapsible section of columns inside one table. Groups **cannot be nested**.
+A collapsible section of columns inside one table. Groups **can be nested**: a group's `items` may hold other groups.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -162,7 +162,7 @@ A collapsible section of columns inside one table. Groups **cannot be nested**.
 | `name` | string | `"group"` | Section title |
 | `description` | string | `""` | What the columns in the section have in common |
 | `collapsed` | boolean | `false` | View state. The editor reopens every diagram with groups collapsed, so this is effectively ignored |
-| `columns` | Column[] | `[]` | The columns of the group, in order (each a column object as above) |
+| `items` | array | `[]` | **Ordered** list of the group's columns and sub-groups (column objects as above, and group objects like this one). Files from older versions call it `columns` (columns only); it is read into `items` |
 
 ### 3.4 `relationships[]` — foreign keys
 
@@ -217,7 +217,7 @@ on the same installation. A `settings` block in a file from an older version is 
 These are the invariants the tool relies on (checked by `validateDesignData` in `src/lib/jsonValidate.ts`).
 
 - **Ids are unique** across tables, column groups, columns, table groups, relationships, indexes, dummy rows, scenarios and scenario groups (use one namespace — don't reuse an id for anything).
-- **Every relationship resolves:** `fromTableId` is a table, `fromColumnId` is a column *of that table* (inside an `items` column or a group's `columns`); likewise for `toTableId` / `toColumnId`. Otherwise the relationship is silently ignored.
+- **Every relationship resolves:** `fromTableId` is a table, `fromColumnId` is a column *of that table* (in the table's `items` or, at any depth, a group's `items`); likewise for `toTableId` / `toColumnId`. Otherwise the relationship is silently ignored.
 - **Table names are unique; column names are unique within their table; table-group names are unique** (case-insensitive). SQL identifiers: letters, digits, underscore, not starting with a digit.
 - **`tables[].groupId` is `null` or the `id` of an existing table group.**
 - **A referenced column (`toColumnId`) should be a primary key or `unique`** — otherwise the exported `FOREIGN KEY` is invalid SQL.
@@ -256,12 +256,12 @@ Each recipe lists *every* place that must change.
 | **Make an existing column a foreign key** | Only add the relationship entry |
 | **Remove a foreign key** | Delete the relationship entry (the column stays) |
 | **Rename a table / column** | Change `name` only. Ids stay, so relationships keep working |
-| **Delete a column** | Remove it from `items`/`columns`, **delete every relationship** whose `fromColumnId` or `toColumnId` is its id, and remove its id from every `indexes[].columnIds` (delete indexes left empty) |
+| **Delete a column** | Remove it from the `items` that hold it (the table's or a group's), **delete every relationship** whose `fromColumnId` or `toColumnId` is its id, and remove its id from every `indexes[].columnIds` (delete indexes left empty) |
 | **Delete a table** | Remove it from `tables[]` **and delete every relationship** whose `fromTableId` or `toTableId` is its id |
 | **Change a data type** | Change `dataType`. If it is a key, change the type of the columns it is related to as well |
-| **Reorder columns** | Reorder the entries of `items` (or of a group's `columns`) |
-| **Put columns in a group** | Add `{ "kind": "group", "id": …, "name": …, "description": …, "collapsed": false, "columns": [ … ] }` to `items` and **move** (not copy) the column objects into its `columns` |
-| **Move a column out of a group** | Remove it from the group's `columns`, add it to `items` at the wanted position |
+| **Reorder columns** | Reorder the entries of `items` (the table's, or a group's) |
+| **Put columns in a group** | Add `{ "kind": "group", "id": …, "name": …, "description": …, "collapsed": false, "items": [ … ] }` to the table's `items` (or to a group's `items`, for a sub-group) and **move** (not copy) the column objects into its `items` |
+| **Move a column out of a group** | Remove it from the group's `items`, add it to the table's `items` (or another group's) at the wanted position |
 | **Add a table group** | Append to `tableGroups[]` (`id`, `name`, `description`), then set `groupId` on the tables that belong |
 | **Delete a table group** | Remove it from `tableGroups[]` and set `groupId` to `null` on its tables |
 | **Add a dummy row (a step)** | Append to the table's `dummyRows`: new `id`, `txNo` (a new transaction gets the next free number), `subTxNo` (next step of that transaction), `name`, `description`, `action`, and `values` keyed by column id |

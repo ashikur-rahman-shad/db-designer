@@ -1,8 +1,9 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { tableLayout } from "@/domain/layout";
-import type { Column, ColumnGroup, TableModel } from "@/domain/types";
-import { useEditor } from "@/store/editorStore";
+import { draggedIds } from "@/domain/rowDrag";
+import type { Column, ColumnGroup, TableItem, TableModel } from "@/domain/types";
+import { useEditor, useReadOnly } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { SelectInput } from "../atoms/SelectInput";
@@ -10,7 +11,7 @@ import { TextArea } from "../atoms/TextArea";
 import { TextInput } from "../atoms/TextInput";
 import { ColorPicker } from "../molecules/ColorPicker";
 import { SectionHeader } from "../molecules/SectionHeader";
-import { allColumns, duplicateTxRowIds } from "@/domain/model";
+import { allColumns, allGroups, duplicateTxRowIds, itemColumns } from "@/domain/model";
 import { Field } from "../molecules/Field";
 import { ConnectedColumnEditor } from "./ConnectedColumnEditor";
 import { Indexes } from "./Indexes";
@@ -30,24 +31,28 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
   const data = useEditor((s) => s.data);
   const pc = useEditor((s) => s.panelCollapse);
   const st = useEditor.getState();
+  // Read-only (View mode, an old version): no drag handles (the fields are disabled by the panel's fieldset).
+  const readOnly = useReadOnly();
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hint, setHint] = useState<Hint | null>(null);
   const plan = useRef<Plan | null>(null);
   // Mirrors `drag` synchronously: dragover can fire before React re-renders with the new state.
   const dragRef = useRef<Drag | null>(null);
 
-  const groups = table.items.filter((i): i is ColumnGroup => i.kind === "group");
+  const groups = allGroups(table);
 
   // ---- drag & drop ----------------------------------------------------------
   const info = new Map<string, { kind: "column" | "group"; container: string | null; siblings: string[] }>();
-  const rootIds = table.items.map((i) => i.id);
-  for (const i of table.items) {
-    info.set(i.id, { kind: i.kind, container: null, siblings: rootIds });
-    if (i.kind === "group") {
-      const ids = i.columns.map((c) => c.id);
-      i.columns.forEach((c) => info.set(c.id, { kind: "column", container: i.id, siblings: ids }));
+  const index = (items: TableItem[], container: string | null) => {
+    const ids = items.map((i) => i.id);
+    for (const i of items) {
+      info.set(i.id, { kind: i.kind, container, siblings: ids });
+      if (i.kind === "group") index(i.items, i.id);
     }
-  }
+  };
+  index(table.items, null);
+  /** The dragged row and, for a group, everything in it: nothing can be dropped there. */
+  const moving = () => (dragRef.current ? draggedIds(table.items, dragRef.current) : new Set<string>());
   const nextOf = (id: string) => {
     const sib = info.get(id)!.siblings;
     return sib[sib.indexOf(id) + 1] ?? null;
@@ -65,19 +70,14 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
   const over = (overId: string, e: React.DragEvent) => {
     const o = info.get(overId);
     const drag = dragRef.current;
-    if (!drag || !o || overId === drag.id) return;
+    if (!drag || !o || moving().has(overId)) return;
     const r = e.currentTarget.getBoundingClientRect();
     const rel = (e.clientY - r.top) / r.height;
-    if (drag.type === "group") {
-      const topId = o.container ?? overId;
-      if (topId === drag.id) return;
-      const after = rel >= 0.5;
-      return accept(e, { id: topId, pos: after ? "after" : "before" }, { container: null, before: after ? nextOf(topId) : topId });
-    }
+    // Columns and groups alike: a group goes anywhere but into itself (or its own sub-groups).
     if (o.kind === "group") {
-      if (rel < 0.25) return accept(e, { id: overId, pos: "before" }, { container: null, before: overId });
+      if (rel < 0.25) return accept(e, { id: overId, pos: "before" }, { container: o.container, before: overId });
       const g = groups.find((x) => x.id === overId)!;
-      return accept(e, { id: overId, pos: "into" }, { container: overId, before: g.columns[0]?.id ?? null });
+      return accept(e, { id: overId, pos: "into" }, { container: overId, before: g.items[0]?.id ?? null });
     }
     const after = rel >= 0.5;
     accept(e, { id: overId, pos: after ? "after" : "before" }, { container: o.container, before: after ? nextOf(overId) : overId });
@@ -86,7 +86,7 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
   /** Hovering over the "append here" zone at the end of the table or of a group. */
   const overEnd = (container: string | null, e: React.DragEvent) => {
     const drag = dragRef.current;
-    if (!drag || (drag.type === "group" && container)) return;
+    if (!drag || (container && moving().has(container))) return;
     accept(e, { id: `end:${container ?? "root"}`, pos: "into" }, { container, before: null });
   };
 
@@ -122,9 +122,58 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
         column={c}
         siblings={siblings}
         groupId={groupId}
-        onHandleDragStart={startDrag({ type: "column", id: c.id })}
+        onHandleDragStart={readOnly ? undefined : startDrag({ type: "column", id: c.id })}
         onHandleDragEnd={reset}
       />
+    </div>
+  );
+
+  /** The columns and groups of one container (the table, or a group: recursively, for sub-groups). */
+  const renderItems = (items: TableItem[], groupId = ""): ReactNode[] =>
+    items.map((item, idx) => (item.kind === "column" ? renderColumn(item, items, groupId) : renderGroup(item, idx, items.length)));
+
+  const renderGroup = (item: ColumnGroup, idx: number, count: number) => (
+    <div key={item.id} data-dnd-row className={`rounded-md border border-indigo-200 bg-indigo-50/50 p-1.5 ${drag?.id === item.id ? "opacity-40" : ""}`}>
+      <div onDragOver={(e) => over(item.id, e)} onDrop={drop} className={`rounded-md ${hc(item.id)}`}>
+        <div className="flex items-center gap-1">
+          {!readOnly && <span
+            draggable
+            onDragStart={startDrag({ type: "group", id: item.id })}
+            onDragEnd={reset}
+            title="Drag to move the group (also into / out of another group)"
+            className="cursor-grab select-none px-0.5 text-slate-400 hover:text-slate-700 active:cursor-grabbing"
+          >⋮⋮</span>}
+          <IconButton onClick={() => st.togglePanelGroup(item.id)} aria-expanded={!pc.groups.includes(item.id)} aria-label="Collapse / expand group in the panel" title="Collapse / expand this group here">
+            <span className={`inline-block transition-transform ${pc.groups.includes(item.id) ? "" : "rotate-90"}`}>▶</span>
+          </IconButton>
+          <TextInput value={item.name} onChange={(e) => st.updateGroup(table.id, item.id, { name: e.target.value })} aria-label="Group name" className="font-semibold" />
+          <span className="shrink-0 text-[10px] text-slate-400" title="Columns in the group (sub-groups included)">{itemColumns(item.items).length}</span>
+          <IconButton
+            active={!item.collapsed} onClick={() => st.updateGroup(table.id, item.id, { collapsed: !item.collapsed })}
+            aria-label="Toggle group on the diagram" title={item.collapsed ? "Collapsed on the diagram — click to unfold it there" : "Unfolded on the diagram — click to collapse it there"}
+          >{item.collapsed ? "⊞" : "⊟"}</IconButton>
+          <IconButton disabled={idx === 0} onClick={() => st.moveItem(table.id, item.id, -1)} aria-label="Move group up">▲</IconButton>
+          <IconButton disabled={idx === count - 1} onClick={() => st.moveItem(table.id, item.id, 1)} aria-label="Move group down">▼</IconButton>
+          <IconButton onClick={() => st.deleteGroup(table.id, item.id)} aria-label="Delete group (keeps columns and sub-groups)" title="Delete group (its columns and sub-groups are kept)" className="hover:!bg-red-100 hover:!text-red-600">✕</IconButton>
+        </div>
+        {!pc.groups.includes(item.id) && <TextArea
+          value={item.description} placeholder="Group description"
+          onChange={(e) => st.updateGroup(table.id, item.id, { description: e.target.value })}
+          className="mt-1.5"
+        />}
+      </div>
+      {!pc.groups.includes(item.id) && <div className="mt-1.5 space-y-1.5 border-l-2 border-indigo-200 pl-2">
+        {renderItems(item.items, item.id)}
+        <div
+          onDragOver={(e) => overEnd(item.id, e)}
+          onDrop={drop}
+          className={`flex min-h-8 items-center rounded-md border border-dashed ${hc(`end:${item.id}`)} ${drag ? "border-indigo-300" : "border-transparent"}`}
+        >
+          <Button size="sm" variant="ghost" onClick={() => st.addColumn(table.id, item.id)}>+ Column in group</Button>
+          <Button size="sm" variant="ghost" onClick={() => st.addGroup(table.id, item.id)} title="Add a group inside this group">+ Sub-group</Button>
+          {drag && <span className="ml-auto pr-2 text-[11px] text-indigo-400">drop to add to group</span>}
+        </div>
+      </div>}
     </div>
   );
 
@@ -184,53 +233,7 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
       />
 
       {!pc.columns && <div className="space-y-2">
-        {table.items.map((item, idx) =>
-          item.kind === "column" ? (
-            renderColumn(item, table.items.filter((i) => i.kind === "column"), "")
-          ) : (
-            <div key={item.id} data-dnd-row className={`rounded-md border border-indigo-200 bg-indigo-50/50 p-1.5 ${drag?.id === item.id ? "opacity-40" : ""}`}>
-              <div onDragOver={(e) => over(item.id, e)} onDrop={drop} className={`rounded-md ${hc(item.id)}`}>
-                <div className="flex items-center gap-1">
-                  <span
-                    draggable
-                    onDragStart={startDrag({ type: "group", id: item.id })}
-                    onDragEnd={reset}
-                    title="Drag to reorder the group"
-                    className="cursor-grab select-none px-0.5 text-slate-400 hover:text-slate-700 active:cursor-grabbing"
-                  >⋮⋮</span>
-                  <IconButton onClick={() => st.togglePanelGroup(item.id)} aria-expanded={!pc.groups.includes(item.id)} aria-label="Collapse / expand group in the panel" title="Collapse / expand this group here">
-                    <span className={`inline-block transition-transform ${pc.groups.includes(item.id) ? "" : "rotate-90"}`}>▶</span>
-                  </IconButton>
-                  <TextInput value={item.name} onChange={(e) => st.updateGroup(table.id, item.id, { name: e.target.value })} aria-label="Group name" className="font-semibold" />
-                  <span className="shrink-0 text-[10px] text-slate-400" title="Columns in the group">{item.columns.length}</span>
-                  <IconButton
-                    active={!item.collapsed} onClick={() => st.updateGroup(table.id, item.id, { collapsed: !item.collapsed })}
-                    aria-label="Toggle group on the diagram" title={item.collapsed ? "Collapsed on the diagram — click to unfold it there" : "Unfolded on the diagram — click to collapse it there"}
-                  >{item.collapsed ? "⊞" : "⊟"}</IconButton>
-                  <IconButton disabled={idx === 0} onClick={() => st.moveItem(table.id, item.id, -1)} aria-label="Move group up">▲</IconButton>
-                  <IconButton disabled={idx === table.items.length - 1} onClick={() => st.moveItem(table.id, item.id, 1)} aria-label="Move group down">▼</IconButton>
-                  <IconButton onClick={() => st.deleteGroup(table.id, item.id)} aria-label="Delete group (keeps columns)" title="Delete group (columns are kept)" className="hover:!bg-red-100 hover:!text-red-600">✕</IconButton>
-                </div>
-                {!pc.groups.includes(item.id) && <TextArea
-                  value={item.description} placeholder="Group description"
-                  onChange={(e) => st.updateGroup(table.id, item.id, { description: e.target.value })}
-                  className="mt-1.5"
-                />}
-              </div>
-              {!pc.groups.includes(item.id) && <div className="mt-1.5 space-y-1.5 border-l-2 border-indigo-200 pl-2">
-                {item.columns.map((c) => renderColumn(c, item.columns, item.id))}
-                <div
-                  onDragOver={(e) => overEnd(item.id, e)}
-                  onDrop={drop}
-                  className={`flex min-h-8 items-center rounded-md border border-dashed ${hc(`end:${item.id}`)} ${drag?.type === "column" ? "border-indigo-300" : "border-transparent"}`}
-                >
-                  <Button size="sm" variant="ghost" onClick={() => st.addColumn(table.id, item.id)}>+ Column in group</Button>
-                  {drag?.type === "column" && <span className="ml-auto pr-2 text-[11px] text-indigo-400">drop to add to group</span>}
-                </div>
-              </div>}
-            </div>
-          ),
-        )}
+        {renderItems(table.items)}
         {table.items.length === 0 && <p className="text-sm italic text-slate-400">No columns yet.</p>}
         {drag && (
           <div

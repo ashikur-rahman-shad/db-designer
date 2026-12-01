@@ -31,7 +31,8 @@ export interface ColumnGroup {
   name: string;
   description: string;
   collapsed: boolean;
-  columns: Column[];
+  /** Ordered: its columns and sub-groups (groups may contain groups), in display order. */
+  items: TableItem[];
 }
 
 export type TableItem = Column | ColumnGroup;
@@ -210,6 +211,8 @@ export interface DesignSettings {
   defaultTableColor: string;
   /** Animate view changes (e.g. the canvas gliding to a table brought into view) instead of jumping. */
   animations: boolean;
+  /** Table view: left indent (px) of a column group's content, per nesting level. */
+  groupIndent: number;
 }
 
 export interface DesignData {

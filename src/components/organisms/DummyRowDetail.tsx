@@ -32,7 +32,7 @@ const columnTip = (c: Column) =>
   [c.description.trim() || "No description.", c.enumValues.trim() && `Allowed values: ${c.enumValues.trim()}`].filter(Boolean).join("\n\n");
 
 /**
- * One dummy row as column → value pairs, in a resizable panel docked to the right edge of the Scenarios panel
+ * One dummy row as column → value pairs, in a resizable panel beside the Scenarios panel (it pushes the canvas aside)
  * (opened by clicking a step; clicking it again, ✕ or Esc closes it). NULLs are hidden
  * unless asked for. An update also shows the record before it (replayed from the table's earlier rows) next to the
  * values after it, and can be narrowed to the changed columns; a delete shows the record it removes.
@@ -47,7 +47,12 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
   const drag = useRef<{ x: number; w: number } | null>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    // Escape closes it, unless a dialog is open (Escape belongs to the dialog then).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector("[role=dialog]")) return;
+      e.stopPropagation();
+      onClose();
+    };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
@@ -85,10 +90,10 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
   const hidden = cols.length - list.length;
 
   return (
-    <div
-      role="dialog" aria-modal="false" aria-label={`Dummy row ${stepLabel(row)} of ${table.name}`}
+    <aside
+      aria-label={`Dummy row ${stepLabel(row)} of ${table.name}`}
       style={{ width }}
-      className="absolute left-full top-0 z-30 ml-1 flex h-full flex-col border-r border-slate-200 bg-white shadow-xl ring-1 ring-slate-200"
+      className="relative flex shrink-0 flex-col border-r border-slate-200 bg-white"
     >
       <div className="flex shrink-0 items-start gap-2 border-b border-slate-200 px-3 py-2" style={{ boxShadow: `inset 4px 0 0 ${table.color}` }}>
         <div className="min-w-0 flex-1">
@@ -199,6 +204,6 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
           saveWidth(w);
         }}
       />
-    </div>
+    </aside>
   );
 }

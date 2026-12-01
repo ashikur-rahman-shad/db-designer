@@ -1,5 +1,5 @@
 import { normalizeDesignData } from "@/domain/factory";
-import type { DesignData, DesignVersion, DesignVersionSummary, VersionInfo } from "@/domain/types";
+import type { DesignData, DesignVersion, DesignVersionSummary, TableItem, VersionInfo } from "@/domain/types";
 import { getDb } from "./db";
 import { designRepository } from "./designRepository";
 
@@ -35,11 +35,13 @@ const toVersion = (r: Row): DesignVersion => ({
  * Content that counts as an edit: collapsed-group state is view-only and ignored, and so is any `settings`
  * block that rows saved by older versions still carry (settings are application-wide, not part of a design).
  */
+const uncollapse = (i: TableItem): TableItem => (i.kind === "group" ? { ...i, collapsed: false, items: i.items.map(uncollapse) } : i);
+
 export function comparableContent(data: DesignData): string {
   const { settings: _legacy, ...rest } = data as DesignData & { settings?: unknown };
   const tables = data.tables.map((t) => ({
     ...t,
-    items: t.items.map((i) => (i.kind === "group" ? { ...i, collapsed: false } : i)),
+    items: t.items.map(uncollapse),
   }));
   return JSON.stringify({ ...rest, tables });
 }

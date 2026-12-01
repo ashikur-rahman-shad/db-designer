@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newColumn, newGroup, newRelationship, newTable } from "@/domain/factory";
-import type { DesignData } from "@/domain/types";
+import type { ColumnGroup, DesignData, TableItem } from "@/domain/types";
 import { PLAIN_EXPORT_OPTIONS, exportSql } from "./export";
 import { parseSql } from "./import";
 
@@ -10,7 +10,7 @@ function sample(): DesignData {
   const created = newColumn({ name: "created_at", dataType: "TIMESTAMP", defaultValue: "CURRENT_TIMESTAMP", logicalErd: false });
   const users = newTable({
     name: "users", description: "App users", color: "#ef4444",
-    items: [id, newGroup({ name: "Contact", description: "How to reach", collapsed: true, columns: [email] }), newGroup({ name: "Empty" }), created],
+    items: [id, newGroup({ name: "Contact", description: "How to reach", collapsed: true, items: [email] }), newGroup({ name: "Empty" }), created],
   });
   const uid = newColumn({ name: "user_id", dataType: "INTEGER", notNull: true });
   const oid = newColumn({ name: "id", dataType: "INTEGER", primaryKey: true });
@@ -40,8 +40,8 @@ describe("sql round trip", () => {
     expect(id).toMatchObject({ name: "id", primaryKey: true, notNull: true, autoIncrement: true, description: "Primary key\nsecond line" });
     const g = users.items[1] as ReturnType<typeof newGroup>;
     expect(g).toMatchObject({ name: "Contact", description: "How to reach", collapsed: false }); // collapsed state is not written to SQL
-    expect(g.columns[0]).toMatchObject({ name: "email", unique: true, notNull: true, description: "Login email" });
-    expect((users.items[2] as ReturnType<typeof newGroup>).columns).toHaveLength(0);
+    expect(g.items[0]).toMatchObject({ name: "email", unique: true, notNull: true, description: "Login email" });
+    expect((users.items[2] as ReturnType<typeof newGroup>).items).toHaveLength(0);
     expect(users.items[3]).toMatchObject({ name: "created_at", logicalErd: false, defaultValue: "CURRENT_TIMESTAMP" });
     expect(r.data.relationships).toHaveLength(1);
     expect(r.data.relationships[0]).toMatchObject({ onDelete: "CASCADE", label: "places" });
@@ -216,7 +216,7 @@ describe("readable layout", () => {
     expect(items.map((i) => i.kind)).toEqual(["column", "group", "column"]);
     const g = items[1] as ReturnType<typeof newGroup>;
     expect(g.name).toBe("Contact");
-    expect(g.columns.map((c) => c.name)).toEqual(["email", "phone"]);
+    expect(g.items.map((c) => c.name)).toEqual(["email", "phone"]);
     expect((items[0] as ReturnType<typeof newColumn>).description).toBe("the key");
     expect((items[2] as ReturnType<typeof newColumn>).description).toBe("when");
   });
@@ -233,7 +233,7 @@ describe("readable layout", () => {
     const [g, y] = r.data.tables[0].items as [ReturnType<typeof newGroup>, ReturnType<typeof newColumn>];
     expect(r.data.tables[0].description).toBe("Old");
     expect(g).toMatchObject({ name: "G", description: "d" });
-    expect(g.columns[0]).toMatchObject({ description: "c", logicalErd: true });
+    expect(g.items[0]).toMatchObject({ description: "c", logicalErd: true });
     expect(y.name).toBe("y");
   });
 });
@@ -307,5 +307,34 @@ describe("version stamp and single-table export", () => {
     const sqlUsers = exportSql(meta, d, {}, { onlyTableId: users.id });
     expect(sqlUsers).toContain('CREATE TABLE "users"');
     expect(sqlUsers).not.toContain("ALTER TABLE"); // users holds no foreign key
+  });
+});
+
+describe("nested column groups", () => {
+  it("round trip: `@group A > B` paths and `@group.end` back to the parent", () => {
+    const [a1, b1, c1, a2, top] = ["a1", "b1", "c1", "a2", "top"].map((name) => newColumn({ name, dataType: "INTEGER" }));
+    const C = newGroup({ name: "C", items: [c1] });
+    const B = newGroup({ name: "B", description: "inner", items: [b1, C] });
+    const A = newGroup({ name: "A", items: [a1, B, a2, newGroup({ name: "D" })] });
+    const t = newTable({ name: "t", items: [A, top] });
+    const data: DesignData = { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] };
+    const meta = { name: "x", shortDescription: "", longDescription: "" };
+    const sql = exportSql(meta, data);
+    expect(sql).toContain("-- @group A > B > C");
+    expect(sql.match(/-- @group\.end/g)).toHaveLength(2); // a2 is back in A, two levels up from C
+    const r = parseSql(sql);
+    expect(r.warnings).toEqual([]);
+    const shape = (items: TableItem[]): unknown[] => items.map((i) => (i.kind === "group" ? { [i.name]: shape(i.items) } : i.name));
+    expect(shape(r.data.tables[0].items)).toEqual([{ A: ["a1", { B: ["b1", { C: ["c1"] }] }, "a2", { D: [] }] }, "top"]);
+    expect((((r.data.tables[0].items[0] as ColumnGroup).items[1]) as ColumnGroup).description).toBe("inner");
+    expect(exportSql(meta, r.data)).toBe(sql);
+  });
+
+  it("without column groups, nested columns are written flat", () => {
+    const inner = newGroup({ name: "B", items: [newColumn({ name: "x" })] });
+    const t = newTable({ name: "t", items: [newGroup({ name: "A", items: [inner] })] });
+    const sql = exportSql({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] }, { ...PLAIN_EXPORT_OPTIONS, columnGroups: false });
+    expect(sql).not.toContain("@group");
+    expect(parseSql(sql).data.tables[0].items.map((i) => i.name)).toEqual(["x"]);
   });
 });

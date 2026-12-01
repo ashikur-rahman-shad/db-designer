@@ -8,7 +8,7 @@
  *    native ER crow's-foot / one end markers and the label. The connection points follow the canvas routing.
  */
 import { HEADER_H, LINE_H, type LayoutRow } from "@/domain/layout";
-import { allColumns } from "@/domain/model";
+import { allColumns, findGroup, itemColumns } from "@/domain/model";
 import { routeRelationship, tableBoxes } from "@/domain/routing";
 import { DEFAULT_SETTINGS } from "@/domain/factory";
 import type { DesignData, DesignMeta, DesignSettings, TableModel } from "@/domain/types";
@@ -85,12 +85,13 @@ function buildCells(data: DesignData, settings: DesignSettings): string {
       return;
     }
     if (row.type === "group") {
-      const g = t.items.find((i) => i.kind === "group" && i.id === row.id);
+      const g = findGroup(t, row.id);
       const gid = rect(x, ry, w, row.height, tint(hexColor(t.color), 20), "#d9d9d9");
       text(x + 8, ry, w - 40, Math.min(row.height, 30), `${row.collapsed ? "▶" : "▼"}&nbsp; <b>${html(g?.name ?? "")}</b>`, "fontSize=12;fontColor=#334155;");
       text(x + w - 40, ry, 32, Math.min(row.height, 30), String(row.hiddenCount), "fontSize=12;align=right;fontColor=#64748b;");
       if (row.descLines.length) text(x + 26, ry + 24, w - 34, row.height - 24, row.descLines.map(html).join("<br>"), "fontSize=10;fontStyle=2;fontColor=#64748b;");
-      if (g?.kind === "group") for (const c of g.columns) anchor.set(c.id, { id: gid, top: ry, h: row.height });
+      // Its columns (at any depth) attach here unless a row of their own, drawn later, takes them.
+      if (g) for (const c of itemColumns(g.items)) anchor.set(c.id, { id: gid, top: ry, h: row.height });
       return;
     }
     const col = allColumns(t).find((c) => c.id === row.id);

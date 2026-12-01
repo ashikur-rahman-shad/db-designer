@@ -1,4 +1,5 @@
-import type { Column, ColumnGroup, DesignData, DesignSettings, DummyRow, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableModel } from "./types";
+import { itemColumns } from "./model";
+import type { Column, ColumnGroup, DesignData, DesignSettings, DummyRow, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableItem, TableModel } from "./types";
 
 export const GRID = 10;
 export const snap = (v: number, g = GRID) => Math.round(v / g) * g;
@@ -22,6 +23,7 @@ export const DEFAULT_SETTINGS: DesignSettings = {
   hideGroups: false,
   defaultTableColor: "#3b82f6",
   animations: true,
+  groupIndent: 16,
 };
 
 export const TABLE_COLORS = [
@@ -49,7 +51,7 @@ export function newColumn(partial: Partial<Column> = {}): Column {
 }
 
 export function newGroup(partial: Partial<ColumnGroup> = {}): ColumnGroup {
-  return { kind: "group", id: uid("grp"), name: "group", description: "", collapsed: false, columns: [], ...partial };
+  return { kind: "group", id: uid("grp"), name: "group", description: "", collapsed: false, items: [], ...partial };
 }
 
 export function newTableGroup(partial: Partial<TableGroup> = {}): TableGroup {
@@ -153,6 +155,22 @@ export function newRelationship(partial: Partial<Relationship> & Pick<Relationsh
   return { id: uid("rel"), onDelete: "NO ACTION", onUpdate: "NO ACTION", label: "", bend: 0, labelPos: null, ...partial };
 }
 
+/**
+ * Columns and (nested) groups. Older files stored a group's columns in `columns` (groups could not nest then);
+ * they are read into `items`.
+ */
+function normalizeItems(raw: unknown): TableItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((it): TableItem[] => {
+    if (!it || typeof it !== "object") return [];
+    if (it.kind === "group") {
+      const { columns, items, ...rest } = it as Partial<ColumnGroup> & { columns?: unknown };
+      return [{ ...newGroup(), ...rest, kind: "group", items: normalizeItems(items ?? columns) }];
+    }
+    return [{ ...newColumn(), ...it, kind: "column" }];
+  });
+}
+
 export function emptyDesignData(): DesignData {
   return { tableGroups: [], tables: [], relationships: [], scenarios: [], scenarioGroups: [] };
 }
@@ -172,16 +190,12 @@ export function normalizeDesignData(raw: Partial<DesignData> | undefined): Desig
     x: snap(t.x ?? 0),
     y: snap(t.y ?? 0),
     width: Math.max(160, snap(t.width ?? 240)),
-    items: (t.items ?? []).map((it) =>
-      it.kind === "group"
-        ? { ...newGroup(), ...it, columns: (it.columns ?? []).map((c) => ({ ...newColumn(), ...c, kind: "column" as const })) }
-        : { ...newColumn(), ...it, kind: "column" as const },
-    ),
+    items: normalizeItems(t.items),
   }));
   // Indexes: keep only well-formed ones, with columns that exist in their table (no duplicates, never empty).
   const rawIndexes = new Map((raw?.tables ?? []).map((t) => [t.id, t.indexes]));
   for (const t of tables) {
-    const colIds = new Set(t.items.flatMap((it) => (it.kind === "group" ? it.columns : [it]).map((c) => c.id)));
+    const colIds = new Set(itemColumns(t.items).map((c) => c.id));
     t.dummyRows = normalizeDummyRows((raw?.tables ?? []).find((r) => r.id === t.id)?.dummyRows, colIds);
     const list = rawIndexes.get(t.id);
     if (!Array.isArray(list)) continue;

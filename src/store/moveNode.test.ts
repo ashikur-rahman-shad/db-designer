@@ -3,14 +3,16 @@ import { describe, expect, it } from "vitest";
 import { newColumn, newGroup, newTable } from "@/domain/factory";
 import { exportSql } from "@/lib/sql/export";
 import { parseSql } from "@/lib/sql/import";
-import { useEditor } from "./editorStore";
+import type { TableItem } from "@/domain/types";
+import { isReadOnly, useEditor } from "./editorStore";
 
-const names = (t: ReturnType<typeof newTable>) =>
-  t.items.map((i) => (i.kind === "group" ? `[${i.name}:${i.columns.map((c) => c.name).join(",")}]` : i.name)).join(" ");
+const label = (items: TableItem[]): string =>
+  items.map((i) => (i.kind === "group" ? `[${i.name}:${label(i.items).replaceAll(" ", ",")}]` : i.name)).join(" ");
+const names = (t: ReturnType<typeof newTable>) => label(t.items);
 
 function setup() {
   const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => newColumn({ name }));
-  const g = newGroup({ name: "G", columns: [c, d] });
+  const g = newGroup({ name: "G", items: [c, d] });
   const t = newTable({ items: [a, b, g] });
   useEditor.setState({ data: { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] } });
   return { t, a, b, c, d, g };
@@ -28,12 +30,46 @@ describe("moveNode", () => {
     useEditor.getState().moveNode(t.id, c.id, null, b.id);
     expect(names(cur())).toBe("a c b [G:d]");
   });
-  it("reorders groups but never nests them", () => {
+  it("reorders groups; a group never goes into itself", () => {
     const { t, g, a } = setup();
     useEditor.getState().moveNode(t.id, g.id, null, a.id);
     expect(names(cur())).toBe("[G:c,d] a b");
     useEditor.getState().moveNode(t.id, g.id, g.id, null);
     expect(names(cur())).toBe("[G:c,d] a b");
+  });
+  it("nests groups, but never into one of their own sub-groups", () => {
+    const { t, g, c } = setup();
+    const st = useEditor.getState();
+    const h = st.addGroup(t.id);
+    st.moveNode(t.id, h, g.id, c.id);
+    expect(names(cur())).toBe("a b [G:[group_2:],c,d]");
+    st.moveNode(t.id, g.id, h, null); // G into its own sub-group: refused
+    expect(names(cur())).toBe("a b [G:[group_2:],c,d]");
+    st.moveNode(t.id, c.id, h, null);
+    expect(names(cur())).toBe("a b [G:[group_2:c],d]");
+    // Deleting a group keeps its content one level up; deleting a column inside a sub-group works.
+    st.deleteGroup(t.id, g.id);
+    expect(names(cur())).toBe("a b [group_2:c] d");
+    st.addGroup(t.id, h);
+    expect(names(cur())).toBe("a b [group_2:c,[group_3:]] d");
+    st.moveColumn(t.id, c.id, 1);
+    expect(names(cur())).toBe("a b [group_2:[group_3:],c] d");
+    st.deleteColumn(t.id, c.id);
+    expect(names(cur())).toBe("a b [group_2:[group_3:]] d");
+  });
+});
+
+describe("adding below a row", () => {
+  it("addColumn / addGroup insert at the start, right after an item, or at the end of their container", () => {
+    const { t, a, c, g } = setup();
+    const st = useEditor.getState();
+    const x = st.addColumn(t.id, null, { after: a.id });
+    const y = st.addColumn(t.id, g.id, { after: c.id });
+    st.addGroup(t.id, g.id, { after: y });
+    st.addColumn(t.id, g.id);
+    const z = st.addColumn(t.id, g.id, "start");
+    const col = (id: string) => (cur().items.find((i) => i.id === id) ?? (cur().items[3] as ReturnType<typeof newGroup>).items.find((i) => i.id === id))!.name;
+    expect(names(cur())).toBe(`a ${col(x)} b [G:${col(z)},c,${col(y)},[group_2:],d,column_7]`);
   });
 });
 
@@ -89,6 +125,36 @@ describe("viewing an old version is read-only", () => {
     const { saveNow } = await import("@/lib/designApi");
     expect(await saveNow()).toBe(false);
     useEditor.setState({ viewing: null });
+  });
+});
+
+describe("View mode and the simulation are read-only", () => {
+  it("refuse every edit and undo, but keep view state (selection, folding groups)", () => {
+    for (const ro of [{ mode: "view" as const }, { simulation: { status: "on" as const, info: null, dataRev: 0 } }]) {
+      const { t, a, g } = setup();
+      useEditor.setState({ rev: 0, saveStatus: "saved", viewing: null, mode: "edit", simulation: { status: "off", info: null, dataRev: 0 }, ...ro });
+      const st = useEditor.getState();
+      expect(isReadOnly(useEditor.getState())).toBe(true);
+      st.updateTable(t.id, { name: "renamed" });
+      st.moveTables([{ id: t.id, x: 500, y: 500 }]);
+      st.addColumn(t.id);
+      st.moveNode(t.id, a.id, g.id, null);
+      st.addDummyRow(t.id);
+      st.addScenario();
+      st.undo();
+      expect(cur().name).not.toBe("renamed");
+      expect(cur().x).toBe(t.x);
+      expect(names(cur())).toBe("a b [G:c,d]");
+      expect(cur().dummyRows).toHaveLength(0);
+      expect(useEditor.getState().data.scenarios).toHaveLength(0);
+      expect(useEditor.getState().rev).toBe(0);
+      st.select({ type: "column", tableId: t.id, id: a.id });
+      st.updateGroup(t.id, g.id, { collapsed: true });
+      expect(useEditor.getState().selection).toMatchObject({ id: a.id });
+      expect((cur().items[2] as ReturnType<typeof newGroup>).collapsed).toBe(true);
+    }
+    useEditor.setState({ mode: "edit", simulation: { status: "off", info: null, dataRev: 0 } });
+    expect(isReadOnly(useEditor.getState())).toBe(false);
   });
 });
 

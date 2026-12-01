@@ -1,7 +1,7 @@
 "use client";
-import { useEditor } from "@/store/editorStore";
+import { useEditor, useReadOnly } from "@/store/editorStore";
 import { IconButton } from "../atoms/IconButton";
-import { findColumn } from "@/domain/model";
+import { findColumn, findGroup } from "@/domain/model";
 import { ColumnPropertiesPanel } from "./ColumnPropertiesPanel";
 import { GroupPropertiesPanel } from "./GroupPropertiesPanel";
 import { MultiTablePanel } from "./MultiTablePanel";
@@ -9,6 +9,7 @@ import { RelationshipPanel } from "./RelationshipPanel";
 import { ScenarioGroupPropertiesPanel } from "./ScenarioGroupPropertiesPanel";
 import { ScenarioPropertiesPanel } from "./ScenarioPropertiesPanel";
 import { Button } from "../atoms/Button";
+import { SimTablePanel } from "./SimTablePanel";
 import { TablePropertiesPanel } from "./TablePropertiesPanel";
 
 export function SidePanel() {
@@ -16,14 +17,19 @@ export function SidePanel() {
   const data = useEditor((s) => s.data);
   const open = useEditor((s) => s.panelOpen);
   const viewing = useEditor((s) => s.viewing);
+  // Read-only (View mode or an old version): every field shows, none can be changed.
+  const readOnly = useReadOnly();
+  const simulating = useEditor((s) => s.simulation.status !== "off");
   const select = useEditor.getState().select;
   if (!open) return null;
+  // While the simulation is on, the panel shows the selected table's rows (the SQL panel is a separate panel).
+  if (simulating) return <SimTablePanel />;
 
   const table = selection?.type === "table" ? data.tables.find((t) => t.id === selection.id) : undefined;
   const multi = selection?.type === "tables" ? data.tables.filter((t) => selection.ids.includes(t.id)) : [];
   const partTable = selection?.type === "column" || selection?.type === "group" ? data.tables.find((t) => t.id === selection.tableId) : undefined;
   const column = selection?.type === "column" ? findColumn(partTable, selection.id) : undefined;
-  const group = selection?.type === "group" ? partTable?.items.find((i) => i.kind === "group" && i.id === selection.id) : undefined;
+  const group = selection?.type === "group" ? findGroup(partTable, selection.id) : undefined;
   const rel = selection?.type === "relationship" ? data.relationships.find((r) => r.id === selection.id) : undefined;
   const scenario = selection?.type === "scenario" ? data.scenarios.find((x) => x.id === selection.id) : undefined;
   const scenarioGroup = selection?.type === "scenarioGroup" ? data.scenarioGroups.find((x) => x.id === selection.id) : undefined;
@@ -38,21 +44,24 @@ export function SidePanel() {
       {viewing && (table || rel || column || group || scenario || scenarioGroup || multi.length > 1) && (
         <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800">Version {viewing.version} is read-only.</p>
       )}
+      {!viewing && readOnly && (table || rel || column || group || scenario || scenarioGroup || multi.length > 1) && (
+        <p className="mb-3 rounded bg-slate-100 px-2 py-1.5 text-xs text-slate-600">View mode: switch to <b>Edit</b> in the top bar to change things.</p>
+      )}
       {multi.length > 1 ? (
-        <fieldset disabled={!!viewing} className="contents"><MultiTablePanel tables={multi} /></fieldset>
+        <fieldset disabled={readOnly} className="contents"><MultiTablePanel tables={multi} /></fieldset>
       ) : table ? (
         // A disabled fieldset disables every input and button inside it.
-        <fieldset disabled={!!viewing} className="contents"><TablePropertiesPanel key={table.id} table={table} /></fieldset>
+        <fieldset disabled={readOnly} className="contents"><TablePropertiesPanel key={table.id} table={table} /></fieldset>
       ) : partTable && column ? (
-        <fieldset disabled={!!viewing} className="contents"><ColumnPropertiesPanel key={column.id} table={partTable} column={column} /></fieldset>
-      ) : partTable && group && group.kind === "group" ? (
-        <fieldset disabled={!!viewing} className="contents"><GroupPropertiesPanel key={group.id} table={partTable} group={group} /></fieldset>
+        <fieldset disabled={readOnly} className="contents"><ColumnPropertiesPanel key={column.id} table={partTable} column={column} /></fieldset>
+      ) : partTable && group ? (
+        <fieldset disabled={readOnly} className="contents"><GroupPropertiesPanel key={group.id} table={partTable} group={group} /></fieldset>
       ) : rel ? (
-        <fieldset disabled={!!viewing} className="contents"><RelationshipPanel key={rel.id} rel={rel} /></fieldset>
+        <fieldset disabled={readOnly} className="contents"><RelationshipPanel key={rel.id} rel={rel} /></fieldset>
       ) : scenario ? (
-        <fieldset disabled={!!viewing} className="contents"><ScenarioPropertiesPanel key={scenario.id} sc={scenario} /></fieldset>
+        <fieldset disabled={readOnly} className="contents"><ScenarioPropertiesPanel key={scenario.id} sc={scenario} /></fieldset>
       ) : scenarioGroup ? (
-        <fieldset disabled={!!viewing} className="contents"><ScenarioGroupPropertiesPanel key={scenarioGroup.id} group={scenarioGroup} /></fieldset>
+        <fieldset disabled={readOnly} className="contents"><ScenarioGroupPropertiesPanel key={scenarioGroup.id} group={scenarioGroup} /></fieldset>
       ) : (
         <div>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Tables ({data.tables.length})</h3>
@@ -74,11 +83,11 @@ export function SidePanel() {
           <div className="mb-2 mt-5 flex items-center">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Scenarios ({scenarios.length})</h3>
             <Button
-              size="sm" className="ml-auto" disabled={!!viewing}
+              size="sm" className="ml-auto" disabled={readOnly}
               onClick={() => { const id = useEditor.getState().addScenario(); select({ type: "scenario", id }); }}
             >+ Scenario</Button>
             <Button
-              size="sm" className="ml-1" disabled={!!viewing}
+              size="sm" className="ml-1" disabled={readOnly}
               onClick={() => { const id = useEditor.getState().addScenarioGroup(); select({ type: "scenarioGroup", id }); }}
             >+ Group</Button>
           </div>

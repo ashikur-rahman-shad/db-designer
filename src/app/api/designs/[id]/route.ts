@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { normalizeDesignData } from "@/domain/factory";
 import { designRepository } from "@/server/designRepository";
+import { deleteSimulation } from "@/server/simulation";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -22,7 +23,9 @@ export async function PUT(req: Request, { params }: Ctx) {
 }
 
 export async function DELETE(_: Request, { params }: Ctx) {
-  return designRepository.delete((await params).id)
-    ? new NextResponse(null, { status: 204 })
-    : NextResponse.json({ error: "Not found" }, { status: 404 });
+  const { id } = await params;
+  if (!designRepository.delete(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // Its simulation database goes with it.
+  try { deleteSimulation(id); } catch { /* no simulation / invalid id: nothing to remove */ }
+  return new NextResponse(null, { status: 204 });
 }

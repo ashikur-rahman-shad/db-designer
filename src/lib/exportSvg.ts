@@ -5,7 +5,7 @@
  */
 import { DEFAULT_SETTINGS } from "@/domain/factory";
 import { HEADER_H, LINE_H, type LayoutRow, type TableLayout } from "@/domain/layout";
-import { allColumns, findColumn, isUniqueColumn } from "@/domain/model";
+import { allColumns, allGroups, findColumn, isUniqueColumn } from "@/domain/model";
 import { labelShape, labelSize, roundedPath, routeRelationship, tableBoxes, type Route, type Side } from "@/domain/routing";
 import { textWidth } from "@/domain/textMetrics";
 import type { DesignData, DesignSettings, Point, TableModel } from "@/domain/types";
@@ -61,7 +61,7 @@ function tableSvg(table: TableModel, layout: TableLayout): string {
   const W = layout.width, H = layout.height, w = layout.cols;
   const tint = mix(table.color, 9);
   const columns = new Map(allColumns(table).map((c) => [c.id, c]));
-  const groups = new Map(table.items.flatMap((i) => (i.kind === "group" ? [[i.id, i] as const] : [])));
+  const groups = new Map(allGroups(table).map((g) => [g.id, g] as const));
   // x of each tabular column, relative to the table.
   const order = (["key", "name", "type", "desc", "enum", "details"] as const).filter((k) => k === "key" || k === "name" || k === "type" || w[k] > 0);
   const at: Record<string, number> = {};

@@ -88,7 +88,7 @@ describe("layoutTable", () => {
   });
 
   it("collapsedIds collapses a group even in expandAll mode", () => {
-    const g = newGroup({ name: "G", columns: [newColumn({ name: "a" }), newColumn({ name: "b" })] });
+    const g = newGroup({ name: "G", items: [newColumn({ name: "a" }), newColumn({ name: "b" })] });
     const t = newTable({ items: [g] });
     const open = layoutTable(t, { ...opts, expandAll: true, collapsedIds: [] });
     const closed = layoutTable(t, { ...opts, expandAll: true, collapsedIds: [g.id] });
@@ -107,7 +107,7 @@ describe("logical view: mandatory column properties", () => {
     const ai = newColumn({ name: "ai", autoIncrement: true, logicalErd: false });
     const plain = newColumn({ name: "plain", logicalErd: false });
     const on = newColumn({ name: "on", logicalErd: true });
-    const g = newGroup({ name: "G", columns: [plain, nn] });
+    const g = newGroup({ name: "G", items: [plain, nn] });
     return { pk, fk, nn, uq, ai, plain, on, t: newTable({ items: [pk, fk, uq, ai, on, g] }) };
   };
   const ids = (l: ReturnType<typeof layoutTable>) => l.rows.filter((r) => r.type === "column").map((r) => r.id);
@@ -154,7 +154,7 @@ describe("logicalMandatory setting (application-wide)", () => {
 
 describe("hideGroups: columns shown as if column groups did not exist", () => {
   const a = newColumn({ name: "a" }), b = newColumn({ name: "b" }), c = newColumn({ name: "c" }), d = newColumn({ name: "d", logicalErd: false });
-  const g = newGroup({ name: "G", collapsed: true, columns: [b, c, d] });
+  const g = newGroup({ name: "G", collapsed: true, items: [b, c, d] });
   const t = newTable({ items: [a, g] });
   const ids = (l: ReturnType<typeof layoutTable>, type: string) => l.rows.filter((r) => r.type === type).map((r) => r.id);
 
@@ -181,7 +181,7 @@ describe("logical view automatically hides column groups", () => {
   const a = newColumn({ name: "a", logicalErd: true });
   const b = newColumn({ name: "b", logicalErd: true });
   const c = newColumn({ name: "c", logicalErd: true });
-  const g = newGroup({ name: "G", columns: [b, c] }); // expanded group
+  const g = newGroup({ name: "G", items: [b, c] }); // expanded group
   const t = newTable({ items: [a, g] });
   const kinds = (l: ReturnType<typeof layoutTable>) => l.rows.map((r) => r.type);
 
@@ -201,5 +201,49 @@ describe("logical view automatically hides column groups", () => {
 
   it("the detail dialog (expandAll) still shows groups in logical view", () => {
     expect(kinds(layoutTable(t, { ...DEFAULT_SETTINGS, viewMode: "logical", expandAll: true }))).toContain("group");
+  });
+});
+
+describe("nested column groups", () => {
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => newColumn({ name }));
+  const inner = newGroup({ name: "Inner", items: [b, c] });
+  const outer = newGroup({ name: "Outer", items: [a, inner] });
+  const t = newTable({ items: [outer, d] });
+  const full = { ...DEFAULT_SETTINGS, viewMode: "full" as const };
+  const rowOf = (l: ReturnType<typeof layoutTable>, id: string) => l.rows.find((r) => r.id === id) as Extract<LayoutRow, { type: "group" | "column" }>;
+
+  it("rows carry their depth and enclosing group; counts include sub-groups", () => {
+    const l = layoutTable(t, full);
+    expect(l.rows.map((r) => r.id)).toEqual([outer.id, a.id, inner.id, b.id, c.id, d.id]);
+    expect(rowOf(l, outer.id)).toMatchObject({ depth: 0, hiddenCount: 3 });
+    expect(rowOf(l, inner.id)).toMatchObject({ depth: 1, parentId: outer.id, hiddenCount: 2 });
+    expect(rowOf(l, a.id)).toMatchObject({ depth: 1, groupId: outer.id });
+    expect(rowOf(l, b.id)).toMatchObject({ depth: 2, groupId: inner.id });
+    expect(rowOf(l, d.id)).toMatchObject({ depth: 0 });
+  });
+
+  it("a collapsed sub-group hides its columns, which attach to its header", () => {
+    const l = layoutTable(t, { ...full, expandAll: true, collapsedIds: [inner.id] });
+    expect(l.rows.map((r) => r.id)).toEqual([outer.id, a.id, inner.id, d.id]);
+    expect(l.anchorY[b.id]).toBe(l.anchorY[inner.id] ?? l.anchorY[c.id]);
+    const ih = rowOf(l, inner.id);
+    expect(l.anchorY[b.id]).toBeGreaterThanOrEqual(ih.top);
+    expect(l.anchorY[b.id]).toBeLessThan(ih.top + ih.height);
+  });
+
+  it("hide groups / logical view flatten every level", () => {
+    const l = layoutTable(t, { ...full, hideGroups: true });
+    expect(l.rows.map((r) => r.id)).toEqual([a.id, b.id, c.id, d.id]);
+    expect(l.rows.every((r) => r.type !== "column" || r.depth === 0)).toBe(true);
+  });
+
+  it("indent: the name cell grows by the indent of the deepest shown column", () => {
+    // Long names, so the table is wider than its minimum (whose spare room would also go to the name cell).
+    const deep = newColumn({ name: "a_rather_long_column_name_deep_down" });
+    const tt = newTable({ items: [newGroup({ items: [newGroup({ items: [deep] })] }), newColumn({ name: "a_rather_long_column_name_on_top" })] });
+    const base = layoutTable(tt, { ...full, expandAll: true });
+    const ind = layoutTable(tt, { ...full, expandAll: true, indent: 14 });
+    expect(ind.cols.name - base.cols.name).toBeGreaterThanOrEqual(2 * 14 - 10); // rounded to the grid
+    expect(Object.values(ind.cols).reduce((s, v) => s + v, 0)).toBe(ind.width);
   });
 });

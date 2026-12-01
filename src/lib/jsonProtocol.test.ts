@@ -84,6 +84,9 @@ describe("importer behaviour documented in the protocol", () => {
       autoIncrement: false, defaultValue: "", check: "", description: "", enumValues: "", logicalErd: true, // <- true, as documented
     });
     expect(t.items[1]).toMatchObject({ kind: "group", name: "group", description: "", collapsed: false });
+    // Older files kept a group's columns in `columns`: read into `items`.
+    expect(t.items[1]).toMatchObject({ items: [{ kind: "column", id: "c2" }] });
+    expect("columns" in t.items[1]).toBe(false);
     expect(data.relationships[0]).toEqual({
       id: "r", fromTableId: "t", fromColumnId: "c", toTableId: "t", toColumnId: "c2",
       onDelete: "NO ACTION", onUpdate: "NO ACTION", label: "", bend: 0, labelPos: null,

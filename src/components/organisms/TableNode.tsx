@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { snap } from "@/domain/factory";
 import { normalizeQuery, searchedLayout, tableMatches } from "@/domain/search";
 import type { TableModel } from "@/domain/types";
-import { useEditor, useScenarioFocus, useScenarioTables } from "@/store/editorStore";
+import { useEditor, useReadOnly, useScenarioFocus, useScenarioTables } from "@/store/editorStore";
 import { TableCard } from "./TableCard";
 
 /** Backdrop colour around a table focused from the Scenarios panel. */
@@ -16,6 +16,8 @@ export function TableNode({ table }: { table: TableModel }) {
   // A selected column / group of this table is highlighted; the table gets a lighter outline.
   const partId = (sel?.type === "column" || sel?.type === "group") && sel.tableId === table.id ? sel.id : null;
   const zoom = useEditor((s) => s.view.zoom);
+  // Read-only (View / Simulate / an old version): the table can be selected and opened, not moved or resized.
+  const readOnly = useReadOnly();
   const { select, toggleTableSelection, moveTables, updateTable, updateGroup, openDetail } = useEditor.getState();
   // Dragging a header moves every selected table together (starts = their positions when the drag began).
   const drag = useRef<{ px: number; py: number; moved: boolean; collapseTo: string | null; starts: { id: string; x: number; y: number }[] } | null>(null);
@@ -55,13 +57,14 @@ export function TableNode({ table }: { table: TableModel }) {
         }}
         onToggleGroup={(id, collapsed) => updateGroup(table.id, id, { collapsed })}
         headerProps={{
-          className: "cursor-grab select-none active:cursor-grabbing",
+          className: `select-none ${readOnly ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`,
           onPointerDown: (e) => {
             e.stopPropagation();
             if (e.ctrlKey || e.metaKey) { toggleTableSelection(table.id); return; } // no drag on Ctrl+click
             const st = useEditor.getState();
             const multi = st.selection?.type === "tables" && st.selection.ids.includes(table.id) ? st.selection.ids : null;
             if (!multi) select({ type: "table", id: table.id }); // pressing a table of a multi-selection keeps it, so all can be dragged
+            if (readOnly) return;
             const ids = multi ?? [table.id];
             drag.current = {
               px: e.clientX, py: e.clientY, moved: false, collapseTo: multi ? table.id : null,
@@ -85,7 +88,7 @@ export function TableNode({ table }: { table: TableModel }) {
         }}
       />
       {/* Edge handles: drag to resize the width (snaps to the grid). The left handle keeps the right edge fixed. */}
-      {(["left", "right"] as const).map((side) => (
+      {!readOnly && (["left", "right"] as const).map((side) => (
         <div
           key={side}
           title="Drag to set a fixed width"

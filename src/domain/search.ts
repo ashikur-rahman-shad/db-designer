@@ -1,5 +1,6 @@
 import { tableLayout, type LayoutOptions, type TableLayout } from "./layout";
-import type { Column, ColumnGroup, DesignData, DesignSettings, TableModel } from "./types";
+import { allColumns, allGroups } from "./model";
+import type { Column, ColumnGroup, DesignData, DesignSettings, TableItem, TableModel } from "./types";
 
 /** The text to look for: trimmed and lower-cased ("" = no search). */
 export const normalizeQuery = (s: string) => s.trim().toLowerCase();
@@ -16,24 +17,30 @@ export const tableNameMatches = (t: TableModel, q: string) => has(t.name, q) || 
 /** A table matches when its name / description or any of its columns / groups does. */
 export function tableMatches(t: TableModel, q: string): boolean {
   if (!q) return true;
-  return tableNameMatches(t, q) || t.items.some((i) => (i.kind === "column" ? columnMatches(i, q) : groupMatches(i, q) || i.columns.some((c) => columnMatches(c, q))));
+  return tableNameMatches(t, q) || allColumns(t).some((c) => columnMatches(c, q)) || allGroups(t).some((g) => groupMatches(g, q));
 }
 
 /**
  * Layout changes that reveal a table's matches on the canvas: a match that the logical view / "hide groups" leaves out
- * is shown anyway (other hidden columns stay hidden), and collapsed groups that contain a matching column are opened.
+ * is shown anyway (other hidden columns stay hidden), and collapsed groups that contain a match (at any depth) are opened.
  */
 function revealOptions(table: TableModel, q: string): Partial<LayoutOptions> | null {
   const colIds = new Set<string>();
   const groupIds = new Set<string>();
   const openGroups = new Set<string>();
-  for (const i of table.items) {
-    if (i.kind === "column") { if (columnMatches(i, q)) colIds.add(i.id); continue; }
-    if (groupMatches(i, q)) groupIds.add(i.id);
-    for (const c of i.columns) if (columnMatches(c, q)) { colIds.add(c.id); openGroups.add(i.id); }
-  }
+  const walk = (items: TableItem[], path: string[]) => {
+    for (const i of items) {
+      const hit = i.kind === "column" ? columnMatches(i, q) : groupMatches(i, q);
+      if (hit) {
+        (i.kind === "column" ? colIds : groupIds).add(i.id);
+        for (const id of path) openGroups.add(id);
+      }
+      if (i.kind === "group") walk(i.items, [...path, i.id]);
+    }
+  };
+  walk(table.items, []);
   if (colIds.size === 0 && groupIds.size === 0) return null;
-  const collapsedIds = table.items.filter((i) => i.kind === "group" && i.collapsed && !openGroups.has(i.id)).map((i) => i.id);
+  const collapsedIds = allGroups(table).filter((g) => g.collapsed && !openGroups.has(g.id)).map((g) => g.id);
   return { revealIds: [...colIds, ...groupIds], collapsedIds };
 }
 

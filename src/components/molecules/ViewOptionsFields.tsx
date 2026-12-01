@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { LOGICAL_PROPS, type LabelDirection } from "@/domain/types";
-import { MAX_UNDO_LIMIT, type ViewOptions } from "@/domain/viewOptions";
+import { MAX_GROUP_INDENT, MAX_UNDO_LIMIT, MIN_GROUP_INDENT, type ViewOptions } from "@/domain/viewOptions";
 import { Checkbox } from "../atoms/Checkbox";
 import { SelectInput } from "../atoms/SelectInput";
 import { TextInput } from "../atoms/TextInput";
@@ -35,6 +35,13 @@ export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onC
       </Field>
       <Field label={`Line stub length: ${value.stubLength}px (distance before the first bend)`}>
         <input type="range" min={10} max={60} step={10} value={value.stubLength} onChange={(e) => onChange({ stubLength: Number(e.target.value) })} className="w-full accent-blue-600" />
+      </Field>
+      <Field label={`Group indent in the table view: ${value.groupIndent}px per level`}>
+        <input
+          type="range" min={MIN_GROUP_INDENT} max={MAX_GROUP_INDENT} step={2} value={value.groupIndent} aria-label="Group indent in the table view"
+          onChange={(e) => onChange({ groupIndent: Number(e.target.value) })} className="w-full accent-blue-600"
+        />
+        <p className="mt-1 text-xs text-slate-500">How far the columns and sub-groups inside a column group are moved to the right.</p>
       </Field>
       <Field label="Line color">
         <input type="color" value={value.lineColor} onChange={(e) => onChange({ lineColor: e.target.value })} className="h-8 w-14 cursor-pointer rounded border border-slate-300" />

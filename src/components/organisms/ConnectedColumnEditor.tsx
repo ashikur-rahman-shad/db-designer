@@ -1,8 +1,17 @@
 "use client";
-import { allColumns, isUniqueColumn, relationshipFor } from "@/domain/model";
-import type { Column, TableModel } from "@/domain/types";
+import { allColumns, groupChoices, isUniqueColumn, relationshipFor } from "@/domain/model";
+import type { Column, DesignData, TableModel } from "@/domain/types";
 import { useEditor } from "@/store/editorStore";
 import { ColumnEditor, type FkOption } from "../molecules/ColumnEditor";
+
+/** Every table of the design as a foreign-key target (primary-key columns first). */
+export function fkOptionsOf(data: DesignData): FkOption[] {
+  return data.tables.map((t) => ({
+    tableId: t.id,
+    tableName: t.name,
+    columns: [...allColumns(t)].sort((a, b) => Number(b.primaryKey) - Number(a.primaryKey)).map((c) => ({ id: c.id, name: c.name, pk: c.primaryKey, unique: isUniqueColumn(t, c) })),
+  }));
+}
 
 /** A ColumnEditor wired to the store (used for the full table view and the single-column view). */
 export function ConnectedColumnEditor({
@@ -20,12 +29,8 @@ export function ConnectedColumnEditor({
 }) {
   const data = useEditor((s) => s.data);
   const st = useEditor.getState();
-  const fkOptions: FkOption[] = data.tables.map((t) => ({
-    tableId: t.id,
-    tableName: t.name,
-    columns: [...allColumns(t)].sort((a, b) => Number(b.primaryKey) - Number(a.primaryKey)).map((c) => ({ id: c.id, name: c.name, pk: c.primaryKey, unique: isUniqueColumn(t, c) })),
-  }));
-  const groupOptions = table.items.filter((i) => i.kind === "group").map((g) => ({ id: g.id, name: g.name }));
+  const fkOptions = fkOptionsOf(data);
+  const groupOptions = groupChoices(table);
   const idx = siblings.findIndex((s) => s.id === column.id);
   const rel = relationshipFor(data, table.id, column.id);
 

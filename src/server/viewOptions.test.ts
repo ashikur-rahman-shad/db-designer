@@ -29,7 +29,7 @@ describe("remembered view options (database)", async () => {
 
   it("collapsed groups and legacy settings blocks do not count as a modification of a version", () => {
     const d = designRepository.create({ name: "D" });
-    const g = newGroup({ name: "G", columns: [newColumn({ name: "a" })] });
+    const g = newGroup({ name: "G", items: [newColumn({ name: "a" })] });
     designRepository.update(d.id, { data: { ...d.data, tables: [newTable({ name: "t", items: [g] })] } });
     versionRepository.create(d.id);
     expect(versionRepository.info(d.id).changedSinceVersion).toBe(false);

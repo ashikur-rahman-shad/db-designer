@@ -7,13 +7,9 @@ import { SelectInput } from "../atoms/SelectInput";
 import { TextArea } from "../atoms/TextArea";
 import { TextInput } from "../atoms/TextInput";
 import { Field } from "./Field";
+import { ForeignKeyPicker, type FkOption } from "./ForeignKeyPicker";
 
-export interface FkOption {
-  tableId: string;
-  tableName: string;
-  /** All columns of the table; only primary-key / unique ones can be referenced by a foreign key. */
-  columns: { id: string; name: string; pk: boolean; unique: boolean }[];
-}
+export type { FkOption };
 
 export interface ColumnEditorProps {
   column: Column;
@@ -36,7 +32,8 @@ export interface ColumnEditorProps {
   defaultOpen?: boolean;
 }
 
-const TYPES = [
+/** Common data types offered as suggestions (datalist `dbd-types`). */
+export const TYPES = [
   "INTEGER", "SMALLINT", "BIGINT", "DECIMAL(10, 2)", "NUMERIC(10, 2)", "REAL", "DOUBLE PRECISION",
   "BOOLEAN", "CHAR(1)", "VARCHAR(255)", "TEXT", "DATE", "TIME", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE",
   "UUID", "BLOB", "JSON",
@@ -44,18 +41,6 @@ const TYPES = [
 
 export function ColumnEditor(p: ColumnEditorProps) {
   const [open, setOpen] = useState(!!p.defaultOpen);
-  // Foreign key, step 1: reference table. Step 2: reference column (PK / unique columns of that table).
-  const [pendingTable, setPendingTable] = useState("");
-  const [fkTable, fkColumn] = p.fkValue ? p.fkValue.split(":") : [pendingTable, ""];
-  const refTable = p.fkOptions.find((t) => t.tableId === fkTable);
-  const candidates = (refTable?.columns ?? []).filter((col) => col.pk || col.unique || col.id === fkColumn);
-  const pickTable = (tableId: string) => {
-    setPendingTable(tableId);
-    const t = p.fkOptions.find((x) => x.tableId === tableId);
-    const only = t?.columns.filter((col) => col.pk || col.unique) ?? [];
-    // One possible target (e.g. a single primary key): select it right away.
-    p.onFkChange(tableId && only.length === 1 ? `${tableId}:${only[0].id}` : "");
-  };
   const c = p.column;
   return (
     <div className="rounded-md border border-slate-200 bg-slate-50 p-1.5">
@@ -106,30 +91,7 @@ export function ColumnEditor(p: ColumnEditorProps) {
               <TextInput value={c.check} onChange={(e) => p.onChange({ check: e.target.value })} className="mono" placeholder="e.g. price >= 0" />
             </Field>
           </div>
-          <div className="space-y-2 rounded-md border border-slate-200 bg-white p-2">
-            <Field label="Foreign key — 1. Reference table">
-              <SelectInput value={fkTable} onChange={(e) => pickTable(e.target.value)} aria-label="Reference table">
-                <option value="">— none —</option>
-                {p.fkOptions.map((t) => <option key={t.tableId} value={t.tableId}>{t.tableName}</option>)}
-              </SelectInput>
-            </Field>
-            {fkTable && (
-              <Field label="2. Reference column (primary key / unique columns)">
-                <SelectInput value={fkColumn ?? ""} onChange={(e) => p.onFkChange(e.target.value ? `${fkTable}:${e.target.value}` : "")} aria-label="Reference column">
-                  <option value="">— select a column —</option>
-                  {candidates.map((col) => (
-                    <option key={col.id} value={col.id}>
-                      {col.name}{col.pk ? " (PK)" : col.unique ? " (UQ)" : " (not PK/UQ)"}
-                    </option>
-                  ))}
-                </SelectInput>
-                {candidates.length === 0 && (
-                  <p className="mt-1 text-xs text-amber-600">{refTable?.tableName} has no primary key or unique column to reference.</p>
-                )}
-                {candidates.length > 0 && !fkColumn && <p className="mt-1 text-xs text-slate-400">Pick the column to complete the foreign key.</p>}
-              </Field>
-            )}
-          </div>
+          <ForeignKeyPicker value={p.fkValue} options={p.fkOptions} onChange={p.onFkChange} />
           <Field label="Group">
             <SelectInput value={p.groupId} onChange={(e) => p.onGroupChange(e.target.value)}>
               <option value="">— no group —</option>

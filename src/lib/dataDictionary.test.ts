@@ -9,7 +9,7 @@ function design(): DesignData {
   const id = newColumn({ name: "id", dataType: "INT", primaryKey: true, notNull: true, autoIncrement: true, description: "Key | pipe" });
   const email = newColumn({ name: "email", dataType: "VARCHAR(255)", unique: true, defaultValue: "'x'", enumValues: "a, b" });
   const users = newTable({
-    name: "users", description: "App users", items: [id, newGroup({ name: "Contact", description: "How to reach", columns: [email] })],
+    name: "users", description: "App users", items: [id, newGroup({ name: "Contact", description: "How to reach", items: [email] })],
     indexes: [newIndex({ name: "", unique: true, columnIds: [email.id] })],
   });
   const uid = newColumn({ name: "user_id", dataType: "INT" });

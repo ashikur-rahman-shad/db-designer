@@ -9,6 +9,8 @@ import { Canvas } from "../organisms/Canvas";
 import { MenuBar } from "../organisms/MenuBar";
 import { ScenarioPanel } from "../organisms/ScenarioPanel";
 import { SidePanel } from "../organisms/SidePanel";
+import { SimulationDataView } from "../organisms/SimulationDataView";
+import { SqlPanel } from "../organisms/SqlPanel";
 import { TableDetailPanel } from "../organisms/TableDetailPanel";
 
 const currentViewOptions = (): ViewOptions => {
@@ -35,6 +37,7 @@ export function EditorTemplate({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const viewingNow = useEditor((s) => s.viewing);
+  const simulating = useEditor((s) => s.simulation.status !== "off");
 
   // Autosave runs in the background: a store subscription (no React re-render per edit) asks for a save,
   // and lib/designApi keeps it to one request at a time with the latest state.
@@ -79,7 +82,7 @@ export function EditorTemplate({
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "b") {
         e.preventDefault();
         const s = useEditor.getState();
-        // Ctrl/Cmd+Shift+B toggles the Scenarios panel on the left.
+        // Ctrl/Cmd+Shift+B toggles the panel on the left (Scenarios, or SQL while simulating: one shown / hidden state).
         if (e.shiftKey) s.setScenarioPanelOpen(!s.scenarioPanelOpen);
         else s.setPanelOpen(!s.panelOpen);
       }
@@ -129,11 +132,13 @@ export function EditorTemplate({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <ScenarioPanel />
+        {/* The left panel: the SQL panel while the simulation is on, the Scenarios panel otherwise. */}
+        {simulating ? <SqlPanel /> : <ScenarioPanel />}
         {/* The table view covers the canvas only: the header above and the Properties panel beside it stay usable. */}
         <div className="relative flex min-w-0 flex-1">
           <Canvas />
-          <TableDetailPanel />
+          {/* An opened table shows its simulation rows while the simulation is on, its table view otherwise. */}
+          {simulating ? <SimulationDataView /> : <TableDetailPanel />}
         </div>
         <SidePanel />
       </div>

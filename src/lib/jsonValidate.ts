@@ -1,4 +1,4 @@
-import { allColumns, findColumn, isUniqueColumn } from "@/domain/model";
+import { allColumns, allGroups, findColumn, isUniqueColumn } from "@/domain/model";
 import type { DesignData } from "@/domain/types";
 
 /**
@@ -46,7 +46,7 @@ export function validateDesignData(data: DesignData): string[] {
       for (const id of ix.columnIds) if (!colIds.has(id)) err(`index ${ix.id} of "${t.name}" refers to column "${id}" which is not in that table`);
       if (new Set(ix.columnIds).size !== ix.columnIds.length) warn(`index ${ix.id} of "${t.name}" lists a column more than once`);
     }
-    for (const it of t.items) if (it.kind === "group") unique(it.id, `column group "${it.name}" of "${t.name}"`);
+    for (const g of allGroups(t)) unique(g.id, `column group "${g.name}" of "${t.name}"`);
     for (const c of cols) {
       unique(c.id, `column "${t.name}.${c.name}"`);
       if (!c.name.trim()) err(`a column of "${t.name}" has no name`);

@@ -1,7 +1,77 @@
-import type { Column, DesignData, DummyRow, Relationship, TableIndex, TableModel } from "./types";
+import type { Column, ColumnGroup, DesignData, DummyRow, Relationship, TableIndex, TableItem, TableModel } from "./types";
+
+/** Every column of `items`, nested groups included, in display order. */
+export function itemColumns(items: TableItem[]): Column[] {
+  return items.flatMap((it) => (it.kind === "group" ? itemColumns(it.items) : [it]));
+}
+
+/** Every group of `items`, nested groups included, in display order (a group comes before its sub-groups). */
+export function itemGroups(items: TableItem[]): ColumnGroup[] {
+  return items.flatMap((it) => (it.kind === "group" ? [it, ...itemGroups(it.items)] : []));
+}
 
 export function allColumns(table: TableModel): Column[] {
-  return table.items.flatMap((it) => (it.kind === "group" ? it.columns : [it]));
+  return itemColumns(table.items);
+}
+
+export function allGroups(table: TableModel): ColumnGroup[] {
+  return itemGroups(table.items);
+}
+
+export function findGroup(table: TableModel | undefined, groupId: string): ColumnGroup | undefined {
+  return table ? allGroups(table).find((g) => g.id === groupId) : undefined;
+}
+
+/** Where item `id` (column or group) sits: the list holding it, its index there and its group (null = table level). */
+export function locateItem(table: TableModel, id: string): { list: TableItem[]; index: number; parent: ColumnGroup | null } | null {
+  const walk = (list: TableItem[], parent: ColumnGroup | null): ReturnType<typeof locateItem> => {
+    const index = list.findIndex((i) => i.id === id);
+    if (index >= 0) return { list, index, parent };
+    for (const it of list) if (it.kind === "group") { const r = walk(it.items, it); if (r) return r; }
+    return null;
+  };
+  return walk(table.items, null);
+}
+
+/** The groups enclosing item `id`, outermost first ([] for a table-level item or an unknown id). */
+export function groupPath(table: TableModel, id: string): ColumnGroup[] {
+  const walk = (list: TableItem[], path: ColumnGroup[]): ColumnGroup[] | null => {
+    for (const it of list) {
+      if (it.id === id) return path;
+      if (it.kind === "group") { const r = walk(it.items, [...path, it]); if (r) return r; }
+    }
+    return null;
+  };
+  return walk(table.items, []) ?? [];
+}
+
+/**
+ * Every group of the table for a picker, in display order, named by its path ("address › billing").
+ * `excludeId`: leave out that group and its sub-groups (where a group cannot be moved to).
+ */
+export function groupChoices(table: TableModel, excludeId?: string): { id: string; name: string; depth: number }[] {
+  const out: { id: string; name: string; depth: number }[] = [];
+  const walk = (items: TableItem[], path: string[]) => {
+    for (const it of items) {
+      if (it.kind !== "group" || it.id === excludeId) continue;
+      const names = [...path, it.name || "(unnamed)"];
+      out.push({ id: it.id, name: names.join(" › "), depth: path.length });
+      walk(it.items, names);
+    }
+  };
+  walk(table.items, []);
+  return out;
+}
+
+/** True when item `id` is in the table (at any depth). */
+export function hasItem(table: TableModel, id: string): boolean {
+  return locateItem(table, id) !== null;
+}
+
+/** Removes item `id` (column or group, with its content) from wherever it is; returns it. */
+export function detachItem(table: TableModel, id: string): TableItem | undefined {
+  const at = locateItem(table, id);
+  return at ? at.list.splice(at.index, 1)[0] : undefined;
 }
 
 export function findColumn(table: TableModel | undefined, columnId: string): Column | undefined {

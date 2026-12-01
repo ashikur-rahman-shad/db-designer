@@ -1,5 +1,5 @@
 import { allColumns, findColumn, indexName, primaryKeyColumns } from "@/domain/model";
-import type { Column, DesignData, DesignMeta, TableModel } from "@/domain/types";
+import type { Column, ColumnGroup, DesignData, DesignMeta, TableModel } from "@/domain/types";
 import { formatStamp, type DesignStamp } from "./designStamp";
 
 /** One top-level Markdown block. Table blocks keep their lines so single rows can be copied. */
@@ -90,13 +90,33 @@ function tableBlocks(t: TableModel, data: DesignData): MdBlock[] {
     blocks.push(columnsTable(run, t, data));
     run = [];
   };
+  // A sub-group gets its own heading too, named by its path ("Address › Billing columns"); the columns of a group
+  // that follow one of its sub-groups get a "(continued)" heading.
+  const writeGroup = (g: ColumnGroup, path: string[]) => {
+    const name = [...path, g.name].join(" › ");
+    add(`#### ${name} columns`);
+    if (g.description.trim()) add(g.description.trim());
+    if (g.items.length === 0) add("*No columns.*");
+    let cols: Column[] = [];
+    let afterSub = false;
+    const flushCols = () => {
+      if (!cols.length) return;
+      if (afterSub) add(`#### ${name} columns (continued)`);
+      blocks.push(columnsTable(cols, t, data));
+      cols = [];
+    };
+    for (const it of g.items) {
+      if (it.kind === "column") { cols.push(it); continue; }
+      flushCols();
+      writeGroup(it, [...path, g.name]);
+      afterSub = true;
+    }
+    flushCols();
+  };
   for (const item of t.items) {
     if (item.kind === "column") { run.push(item); continue; }
     flush();
-    add(`#### ${item.name} columns`);
-    if (item.description.trim()) add(item.description.trim());
-    if (item.columns.length) blocks.push(columnsTable(item.columns, t, data));
-    else add("*No columns.*");
+    writeGroup(item, []);
   }
   flush();
 
