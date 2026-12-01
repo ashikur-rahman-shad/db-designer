@@ -46,7 +46,7 @@ export const designRepository = {
     const now = new Date().toISOString();
     const id = randomUUID();
     getDb()
-      .prepare("INSERT INTO designs VALUES (@id, @name, @short, @long, @data, @now, @now)")
+      .prepare("INSERT INTO designs (id, name, short_description, long_description, data, created_at, updated_at) VALUES (@id, @name, @short, @long, @data, @now, @now)")
       .run({
         id,
         name: meta.name?.trim() || "Untitled design",

@@ -243,6 +243,23 @@ export interface DesignSummary extends DesignMeta {
   updatedAt: string;
 }
 
+/** A virtual folder on the home page. Folders nest (parentId); designs are placed in them by FolderTreeData.placements. */
+export interface Folder {
+  id: string;
+  name: string;
+  /** null = top level. */
+  parentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The home page folder tree, kept apart from the designs: folders, and which folder each design id is placed in. */
+export interface FolderTreeData {
+  folders: Folder[];
+  /** designId → folderId. Designs not listed are at the top level. */
+  placements: Record<string, string>;
+}
+
 export interface DesignVersionSummary {
   version: number;
   note: string;

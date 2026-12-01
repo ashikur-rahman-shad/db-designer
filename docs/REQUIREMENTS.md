@@ -7,14 +7,49 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 ## Pages
 1. **Design list** (`/`) – CRUD for designs: create, open, edit info (name / short / long description), delete,
    plus *Duplicate* (copies the latest state into a new design named "<name> (copy)", "(copy 2)", …; version history is not copied)
-   and *Import SQL / JSON* to create a design from a file.
+   and *Import SQL / JSON* to create a design from a file. Designs are arranged in a tree of **virtual folders** (see below).
 2. **Editor** (`/designs/[id]`) – opened from the list. Canvas + side panel + menu bar.
 
 ## Functional requirements
 
+### Folders and layout (home page)
+- Designs live in **virtual folders**: folders can hold folders (any depth) and designs; anything not in a folder is at the
+  top level (*All designs*). Folders exist only in the app database and never create anything on disk.
+- **Explorer panel** (left, VS Code style): the whole tree of folders and designs. Clicking a folder shows it in the main
+  area (and unfolds it), the chevron folds it, clicking a design opens it. Toolbar: new design / new folder (in the selected
+  folder), collapse all. The panel is resizable (drag the splitter, double-click to reset) and is shown / hidden with the
+  panel button at the left of the top header (or *View → Show explorer panel*). Hidden on phone-sized screens.
+- **Back** button (left of the path, shown inside a folder or when there is history): returns to the previously viewed
+  folder, or up to the parent when there is no history. Also Alt+← (Windows/Linux), ⌘[ / ⌘← (Mac) and the mouse back button.
+- **Main area**: path (breadcrumbs) and title of the current folder, then a white **documents region** (fills the remaining
+  height) holding its contents. Right-click its empty space for *New design*, *New folder*, *Import SQL / JSON* (all into
+  the current folder), *View* (layout), *Sort by* and, inside a folder, *Rename this folder*. Contents use one of three **layouts** —
+  **Grid** (folder cards, then design cards), **List** (a details table: Name, Description, Tables, Updated; headers sort),
+  **Tree** (the current folder as an expandable tree). Switch with the Grid / List / Tree buttons or the *View* menu.
+- **Sort** designs by last updated, name, table count or date created (folders always sort by name, first).
+- **Search** finds designs (name or short description) and folders (name) anywhere below the current folder; Grid / List
+  show each match's location, Tree shows the matches with the folders leading to them.
+- New design / New folder / Import create the item **in the current folder** (or the folder whose menu was used).
+- Actions by **right-click** or the **⋯** button: folders — Open, New design here, New folder here, Rename, Move to…, Delete;
+  designs — Open, Edit info, Duplicate (the copy stays in the same folder), Move to…, Delete.
+- Move by **drag and drop** onto a folder (explorer, cards, list or tree rows, breadcrumbs), onto empty explorer space
+  (top level) or empty space in the documents region (the current folder), or with *Move to…*. A folder can never be moved into itself
+  or one of its sub-folders. The folder tree is stored separately from the designs and only references them by id, so moving a
+  design between folders never changes the design (not its content, not its *updated* time).
+- **Multi-select** (main area in every layout, and the explorer): **Ctrl+click** (Windows/Linux) or **⌘+click** (Mac) toggles
+  an item (on a Mac, Ctrl+click adds an unselected item; on a selected item it is the system right-click and opens the selection menu), **Shift+click** selects a range in the visible order, a plain click clears the selection and opens as usual.
+  The **Select** button turns on checkboxes (a plain click then toggles). Keyboard: **Esc** clears, **Ctrl/⌘+A** selects
+  everything shown, **Delete** (or ⌘⌫) deletes the selection after confirmation. While items are selected a bar shows the count
+  with *Move to…*, *Delete…*, *Select all*, *Clear*; right-clicking (or ⋯ on) a selected item acts on the whole selection, and dragging a
+  selected item — by the card / row or by its name — drags them all (the drag image shows "N items"). Bulk delete removes the selected designs permanently; for selected folders only the folder is
+  removed (unselected contents move up a level).
+- **Deleting a folder never deletes designs**: its designs and sub-folders move up to its parent.
+- Layout, sort, explorer visibility / width, current folder and folded folders are remembered **per browser** (localStorage
+  `dbd.home.prefs`, `lib/homePrefs.ts`), not in the database.
+
 ### Home page menu and settings
-- The home page has a top menu with only what applies without an open design: **File** (New design, Import SQL / JSON),
-  **View** (the global view options) and **Settings** (the same *Diagram settings* dialog as inside a diagram).
+- The home page has a top menu with only what applies without an open design: **File** (New design, New folder, Import SQL / JSON),
+  **View** (home layout + explorer panel, then the global view options) and **Settings** (the same *Diagram settings* dialog as inside a diagram).
 - Diagram settings are **software-wide** (see *Views*): changes made here apply to every diagram, and changes made in
   a diagram show up here. Design-only menus (Data dictionary, Save version, ...) are intentionally not shown on the home page.
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { normalizeDesignData } from "@/domain/factory";
 import { designRepository } from "@/server/designRepository";
+import { folderRepository } from "@/server/folderRepository";
 
 export const dynamic = "force-dynamic";
 
@@ -16,5 +17,7 @@ export async function POST(req: Request) {
     longDescription: body.longDescription,
     data: body.data ? normalizeDesignData(body.data) : undefined,
   });
+  // Optional `folderId`: also place the new design in that folder of the tree (ignored if the folder is gone).
+  if (typeof body.folderId === "string" && folderRepository.get(body.folderId)) folderRepository.placeDesign(design.id, body.folderId);
   return NextResponse.json(design, { status: 201 });
 }

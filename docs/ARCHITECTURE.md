@@ -44,6 +44,23 @@ SQLite tables:
   a store subscription saves changes (debounced). Group collapse is session state: `load()` collapses every column group and
   `transient()` store updates (diagram settings, collapse) never bump `rev`; `comparableContent()` ignores the `settings` block that rows from older versions may still contain (`normalizeDesignData` drops it on read).
 - `designs(id, name, short_description, long_description, data JSON, created_at, updated_at)` – the **latest edit state**; autosave overwrites it.
+  Design content only: it knows nothing about folders.
+- **Folder tree** (home page), kept apart from the designs and referring to them by id (`server/folderRepository.ts`, never touches `designs`):
+  - `folders(id, name, parent_id → folders ON DELETE SET NULL, created_at, updated_at)` – virtual folders (parent NULL = top level).
+  - `folder_items(design_id PK → designs ON DELETE CASCADE, folder_id → folders ON DELETE CASCADE, updated_at)` – places a design in a
+    folder; no row = top level. Moving a design between folders only upserts / deletes its `folder_items` row.
+  - Folder moves refuse cycles; deleting a folder re-parents its sub-folders and items to its parent in one transaction.
+  - Migration (`db.ts` `migrate()`): databases from the short-lived layout with `designs.folder_id` get a `VACUUM INTO` backup
+    (`designs.db.before-folder-items-<time>.bak`), placements copied to `folder_items`, and `designs` rebuilt without the column
+    (foreign keys off during the swap so `design_versions` is not cascaded; row count and `foreign_key_check` verified).
+  - API: `GET /api/folders` → `{ folders, placements: { designId: folderId } }`, `POST /api/folders` (`{ name, parentId }`),
+    `PATCH /api/folders/:id` (`{ name?, parentId? }`), `DELETE /api/folders/:id`, `PUT /api/folders/placements/:designId` (`{ folderId }`).
+    `POST /api/designs` accepts `folderId` (placed after creation); duplicating places the copy next to the original.
+  - Tree building, filtering, sorting and cycle checks are pure helpers in `domain/folderTree.ts`. The home UI is `templates/DesignListTemplate.tsx`
+    with `organisms/home/` (FolderSidebar, Breadcrumbs, Grid/List/TreeView, MoveToFolderModal; `homeDnd.tsx` = one shared drag-and-drop
+    context so only the innermost hovered target highlights; `homeActions.ts` = the actions/menus every view uses, shown via `ContextMenu`;
+    `homeSelection.tsx` = multi-selection context + `useSelectable(item, scope)`, which handles Ctrl/⌘/Shift clicks in the capture
+    phase and drags the whole selection — drag payloads are arrays of `{ kind, id }`).
 - `design_versions(id, design_id → designs ON DELETE CASCADE, version, note, name, short_description, long_description, data JSON, created_at, UNIQUE(design_id, version))`
   – immutable snapshots. `version = MAX(version) + 1` per design, computed inside a transaction (`server/versionRepository.ts`).
   "Modified since version" is computed by comparing the current state with the latest snapshot's content (not by timestamps).

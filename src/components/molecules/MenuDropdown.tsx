@@ -17,7 +17,9 @@ function useNarrow() {
   );
 }
 
-export function MenuDropdown({ label, entries, ariaLabel, title }: { label: ReactNode; entries: MenuEntry[]; ariaLabel?: string; title?: string }) {
+export function MenuDropdown({
+  label, entries, ariaLabel, title, align = "left", buttonClassName = "px-2 py-1 text-sm",
+}: { label: ReactNode; entries: MenuEntry[]; ariaLabel?: string; title?: string; /** Which edge of the button the menu lines up with. */ align?: "left" | "right"; buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const narrow = useNarrow();
@@ -38,12 +40,12 @@ export function MenuDropdown({ label, entries, ariaLabel, title }: { label: Reac
         aria-expanded={open}
         aria-label={ariaLabel}
         title={title}
-        className={`flex items-center rounded px-2 py-1 text-sm hover:bg-slate-100 ${open ? "bg-slate-100" : ""}`}
+        className={`flex items-center rounded hover:bg-slate-100 ${buttonClassName} ${open ? "bg-slate-100" : ""}`}
       >
         {label}
       </button>
       {open && (
-        <div className={`z-40 rounded-md border border-slate-200 bg-white py-1 shadow-lg ${narrow ? "scroll-thin fixed inset-x-2 top-12 max-h-[calc(100dvh-4rem)] overflow-y-auto whitespace-normal" : "absolute left-0 top-full mt-1 min-w-52"}`}>
+        <div className={`z-40 rounded-md border border-slate-200 bg-white py-1 shadow-lg ${narrow ? "scroll-thin fixed inset-x-2 top-12 max-h-[calc(100dvh-4rem)] overflow-y-auto whitespace-normal" : `absolute top-full mt-1 min-w-52 ${align === "right" ? "right-0" : "left-0"}`}`}>
           <MenuItems entries={entries} onPick={() => setOpen(false)} inline={narrow} depth={0} />
         </div>
       )}
@@ -53,7 +55,7 @@ export function MenuDropdown({ label, entries, ariaLabel, title }: { label: Reac
 
 type ItemsProps = { entries: MenuEntry[]; onPick: () => void; /** Submenus expand in place (narrow screens). */ inline: boolean; depth: number };
 
-function MenuItems({ entries, onPick, inline, depth }: ItemsProps) {
+export function MenuItems({ entries, onPick, inline, depth }: ItemsProps) {
   const indent = { paddingLeft: `${0.75 + depth * 0.75}rem` };
   return (
     <>
@@ -129,6 +131,40 @@ function SubMenu({ entry, onPick }: { entry: Extract<MenuEntry, { type: "submenu
           <MenuItems entries={entry.items} onPick={onPick} inline={false} depth={0} />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * A menu at a screen position (right-click / "⋯" button). Rendered `fixed`, so scrolling panels do not clip it; it is
+ * kept inside the window and closes on outside click, Escape, scroll or resize.
+ */
+export function ContextMenu({ x, y, entries, onClose }: { x: number; y: number; entries: MenuEntry[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useEffect(() => {
+    const el = ref.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      setPos({ left: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) });
+    }
+    const down = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const scroll = (e: Event) => !ref.current?.contains(e.target as Node) && onClose();
+    window.addEventListener("mousedown", down);
+    window.addEventListener("keydown", key);
+    window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("mousedown", down);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [x, y, onClose]);
+  return (
+    <div ref={ref} role="menu" style={pos} className="fixed z-50 min-w-48 rounded-md border border-slate-200 bg-white py-1 shadow-lg" onContextMenu={(e) => e.preventDefault()}>
+      <MenuItems entries={entries} onPick={onClose} inline={false} depth={0} />
     </div>
   );
 }
