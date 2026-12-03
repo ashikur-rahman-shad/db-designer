@@ -14,7 +14,7 @@ function setup() {
   const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => newColumn({ name }));
   const g = newGroup({ name: "G", items: [c, d] });
   const t = newTable({ items: [a, b, g] });
-  useEditor.setState({ data: { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] } });
+  useEditor.setState({ data: { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] } });
   return { t, a, b, c, d, g };
 }
 const cur = () => useEditor.getState().data.tables[0];
@@ -76,7 +76,7 @@ describe("adding below a row", () => {
 describe("enum", () => {
   it("round trips through SQL", () => {
     const t = newTable({ items: [newColumn({ name: "status", enumValues: "draft, paid" })] });
-    const sql = exportSql({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] });
+    const sql = exportSql({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] });
     expect(parseSql(sql).data.tables[0].items[0]).toMatchObject({ enumValues: "draft, paid" });
   });
 });
@@ -187,7 +187,7 @@ describe("view state is not an edit; load applies remembered view options", () =
     const { t } = setup();
     const design = {
       id: "d1", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "",
-      data: { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] },
+      data: { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] },
     };
     useEditor.getState().load(design, undefined, null, { ...DEFAULT_VIEW_OPTIONS, viewMode: "logical", showGrid: false, showLabels: false, showDescriptions: false, panelOpen: false, cornerRadius: 12 });
     const s = useEditor.getState();
@@ -214,7 +214,7 @@ describe("multi-table selection and group actions", () => {
     const mk = (name: string, x: number) => newTable({ name, x, y: 0, items: [newColumn({ name: "id" })] });
     const [a, b, c] = [mk("a", 0), mk("b", 300), mk("c", 600)];
     useEditor.setState({
-      data: { tableGroups: [], tables: [a, b, c], relationships: [], scenarios: [], scenarioGroups: [] },
+      data: { tableGroups: [], tables: [a, b, c], relationships: [], regions: [], scenarios: [], scenarioGroups: [] },
       selection: null, rev: 0, saveStatus: "saved", viewing: null,
     });
     return { a, b, c };
@@ -257,11 +257,11 @@ describe("multi-table selection and group actions", () => {
     expect(useEditor.getState().rev).toBe(0);
   });
 
-  it("moveTables moves all in ONE change, snapped to the grid", () => {
+  it("moveTables moves all in ONE change, snapped to the placement grid", () => {
     const { a, b } = three();
     useEditor.getState().moveTables([{ id: a.id, x: 13, y: 27 }, { id: b.id, x: 312, y: 8 }]);
     const t = useEditor.getState().data.tables;
-    expect([t[0].x, t[0].y, t[1].x, t[1].y]).toEqual([10, 30, 310, 10]);
+    expect([t[0].x, t[0].y, t[1].x, t[1].y]).toEqual([0, 40, 320, 0]);
     expect(useEditor.getState().rev).toBe(1);
   });
 

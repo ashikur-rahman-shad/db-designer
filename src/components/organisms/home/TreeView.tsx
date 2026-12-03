@@ -62,15 +62,12 @@ function FolderBranch({ node, depth, collapsed, forceExpanded, actions }: Omit<L
         >
           <span className={`transition-transform ${open ? "rotate-90" : ""}`}>▶</span>
         </button>
-        <div className="flex min-w-0 flex-1 cursor-default items-center gap-1.5 py-2 text-left" title={`Double-click to open “${folder.name}”`}>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 py-2 text-left" title={`Click to open “${folder.name}”`}>
           <FolderIcon open={open && !empty} />
           <span className="truncate text-sm font-semibold text-slate-800">{folder.name}</span>
           <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[11px] text-slate-500" title={`${plural(total, "design")} inside`}>{total}</span>
           {folder.description && <span className="hidden min-w-0 flex-1 truncate text-xs font-normal text-slate-500 sm:inline" title={folder.description}>— {folder.description}</span>}
         </div>
-        <button type="button" data-no-select onClick={() => actions.openFolder(folder.id)} className="hidden shrink-0 rounded px-1.5 py-0.5 text-xs text-slate-500 hover:bg-slate-200 group-hover:inline">
-          Open folder
-        </button>
         <MoreButton onClick={buttonMenu(actions, () => actions.folderMenu(node))} />
       </Row>
       {open && (
@@ -103,7 +100,6 @@ function DesignRow({ design: d, depth, actions }: { design: DesignSummary; depth
         <span className="hidden shrink-0 text-xs text-slate-400 md:inline" title={`Updated ${new Date(d.updatedAt).toLocaleString()}`}>
           {plural(d.tableCount, "table")} · {new Date(d.updatedAt).toLocaleDateString()}
         </span>
-        <Link href={`/designs/${d.id}`} data-no-select className="shrink-0 rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-blue-700">Open</Link>
         <MoreButton onClick={buttonMenu(actions, () => actions.designMenu(d))} />
       </Row>
     </div>
@@ -117,7 +113,7 @@ function Row({
     <div
       {...sel.props}
       onContextMenu={onContextMenu}
-      className={`group flex items-center gap-2 border-b border-slate-100 pr-2 ${highlight ? "bg-blue-100" : sel.selected ? "bg-blue-50 shadow-[inset_3px_0_0_#3b82f6]" : "hover:bg-slate-50"}`}
+      className={`group flex cursor-pointer items-center gap-2 border-b border-slate-100 pr-2 ${highlight ? "bg-blue-100" : sel.selected ? "bg-blue-50 shadow-[inset_3px_0_0_#3b82f6]" : "hover:bg-slate-50"}`}
       style={{ paddingLeft: depth * INDENT + 8 }}
     >
       {children}

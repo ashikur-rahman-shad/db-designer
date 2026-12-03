@@ -29,7 +29,7 @@ export function GridView({ items, actions, foldersFirst }: { items: ViewItems; a
   );
 }
 
-/** Same shape as a design card: name, its description (or a preview of what is inside), counts and Open. */
+/** Same shape as a design card: name, its description (or a preview of what is inside) and counts. Clicking it opens the folder. */
 function FolderCard({ node, location, actions }: { node: FolderNode; location?: string; actions: HomeActions }) {
   const drop = useDropTarget(node.folder.id, "main");
   const sel = useSelectable({ kind: "folder", id: node.folder.id }, "main", () => actions.openFolder(node.folder.id));
@@ -46,7 +46,7 @@ function FolderCard({ node, location, actions }: { node: FolderNode; location?: 
           : sel.selected ? "border-blue-500 bg-blue-50 ring-2 ring-blue-300"
           : "border-slate-200 bg-white hover:border-slate-300"
       }`}
-      title={`${node.folder.description ? `${node.folder.description}\n\n` : ""}Double-click to open “${node.folder.name}”`}
+      title={`${node.folder.description ? `${node.folder.description}\n\n` : ""}Click to open “${node.folder.name}”`}
     >
       <div className="flex items-start gap-2">
         <SelectCheck selected={sel.selected} className="mt-1" />
@@ -60,14 +60,6 @@ function FolderCard({ node, location, actions }: { node: FolderNode; location?: 
       </p>
       <div className="mt-3 flex items-center gap-2">
         <span className="text-xs text-slate-400">{counts}</span>
-        <button
-          type="button"
-          data-no-select
-          onClick={(e) => { e.stopPropagation(); actions.openFolder(node.folder.id); }}
-          className="ml-auto rounded-md bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          Open
-        </button>
       </div>
     </div>
   );
@@ -79,9 +71,10 @@ function DesignCard({ design: d, location, actions }: { design: DesignSummary; l
     <div
       {...sel.props}
       onContextMenu={contextMenu(actions, () => actions.designMenu(d))}
-      className={`group flex flex-col rounded-lg border p-4 shadow-sm transition-colors ${
+      className={`group flex cursor-pointer flex-col rounded-lg border p-4 shadow-sm transition-colors ${
         sel.selected ? "border-blue-500 bg-blue-50 ring-2 ring-blue-300" : "border-slate-200 bg-white hover:border-slate-300"
       }`}
+      title={`${d.shortDescription ? `${d.shortDescription}\n\n` : ""}Click to open “${d.name}”`}
     >
       <div className="flex items-start gap-2">
         <SelectCheck selected={sel.selected} className="mt-1" />
@@ -99,9 +92,6 @@ function DesignCard({ design: d, location, actions }: { design: DesignSummary; l
         <span className="text-xs text-slate-400" title={`Updated ${new Date(d.updatedAt).toLocaleString()}`}>
           {plural(d.tableCount, "table")} · {new Date(d.updatedAt).toLocaleDateString()}
         </span>
-        <Link href={`/designs/${d.id}`} data-no-select className="ml-auto rounded-md bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700">
-          Open
-        </Link>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 "use client";
-import { GRID, snap } from "@/domain/factory";
+import { GRID, snapPos } from "@/domain/factory";
 import { findColumn, isUniqueColumn } from "@/domain/model";
 import { labelMatches, normalizeQuery, tableMatches } from "@/domain/search";
 import { labelShape, labelSize, loopDrag, nearestPlacement, roundedPath, routeRelationship, tableBoxes, type Route, type Side } from "@/domain/routing";
@@ -62,7 +62,8 @@ export function RelationshipLayer({
     const baseXm = route.mid.a.x;
     const isLoop = route.fromSide === route.toSide;
     const move = (ev: PointerEvent) => {
-      const x = snap(toWorld(ev.clientX, ev.clientY).x);
+      // The run (and with it the dot) moves a whole grid square at a time.
+      const x = snapPos(toWorld(ev.clientX, ev.clientY).x);
       if (isLoop) {
         // "C" shaped line: following the cursor past the centre of the two tables flips the line to the other side.
         const { data: d, settings: cfg } = useEditor.getState();
@@ -132,16 +133,16 @@ export function RelationshipLayer({
     const sel = items.find((i) => i.selected);
     if (!sel) return null;
     const { rel, route } = sel;
-    const hasHandle = route.mid.a.y !== route.mid.b.y;
-    // Upper part of the run, so the dot never sits on the label's default (middle) spot.
-    const hx = route.mid.a.x, hy = snap(route.mid.a.y + (route.mid.b.y - route.mid.a.y) * 0.25);
+    // Where the dot sits (on the middle run, on the placement grid) comes from the routing; null = a straight line
+    // with no run to adjust.
+    const handle = route.handle;
     return (
       <svg className={`${svgClass} z-20`} width={1} height={1}>
         {settings.showLabels && rel.label && label(sel)}
-        {hasHandle && !readOnly && (
+        {handle && !readOnly && (
           <rect
             data-rel-handle={rel.id}
-            x={hx - 6} y={hy - 6} width={12} height={12} rx={3}
+            x={handle.x - 6} y={handle.y - 6} width={12} height={12} rx={3}
             fill="#2563eb" stroke="white" strokeWidth={1.5}
             style={{ pointerEvents: "all", cursor: "ew-resize" }}
             onPointerDown={(e) => startBendDrag(e, rel.id, route, rel.bend)}

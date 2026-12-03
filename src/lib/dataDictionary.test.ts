@@ -19,6 +19,7 @@ function design(): DesignData {
     tableGroups: [newTableGroup({ name: "Core", description: "Core tables" })],
     tables: [users, orders, empty],
     relationships: [newRelationship({ fromTableId: orders.id, fromColumnId: uid.id, toTableId: users.id, toColumnId: id.id, onDelete: "CASCADE", label: "places" })],
+    regions: [],
     scenarios: [],
     scenarioGroups: [],
   };

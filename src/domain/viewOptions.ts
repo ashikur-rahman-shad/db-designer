@@ -6,7 +6,7 @@ import { LOGICAL_PROPS, type DesignSettings, type LogicalProp } from "./types";
  * part of a design or its JSON: view toggles as well as rendering settings (corner radius, line color, ...).
  */
 export const VIEW_SETTING_KEYS = [
-  "viewMode", "showGrid", "showLabels", "showMarkers", "showAttributes", "showDescriptions", "hideGroups",
+  "viewMode", "showGrid", "showLabels", "showMarkers", "showAttributes", "showDescriptions", "hideGroups", "dimOnSelect", "dimStrength",
   "logicalMandatory", "cornerRadius", "lineWidth", "lineColor", "stubLength", "labelDirection", "defaultTableColor", "animations",
   "groupIndent",
 ] as const satisfies readonly (keyof DesignSettings)[];
@@ -22,6 +22,11 @@ export type ViewOptions = Pick<DesignSettings, ViewSettingKey> & {
 };
 
 export const DEFAULT_UNDO_LIMIT = 50;
+/**
+ * The darkest the selection dimming may get. Half is the hard ceiling: past it the tables being pushed back stop
+ * being readable, which is not what dimming is for.
+ */
+export const MAX_DIM_STRENGTH = 0.5;
 /** Range of the table view's group indent setting (px per nesting level). */
 export const MIN_GROUP_INDENT = 0;
 export const MAX_GROUP_INDENT = 48;
@@ -30,6 +35,8 @@ export const MAX_UNDO_LIMIT = 500;
 export const DEFAULT_VIEW_OPTIONS: ViewOptions = {
   viewMode: DEFAULT_SETTINGS.viewMode,
   showGrid: DEFAULT_SETTINGS.showGrid,
+  dimOnSelect: DEFAULT_SETTINGS.dimOnSelect,
+  dimStrength: DEFAULT_SETTINGS.dimStrength,
   showLabels: DEFAULT_SETTINGS.showLabels,
   showMarkers: DEFAULT_SETTINGS.showMarkers,
   showAttributes: DEFAULT_SETTINGS.showAttributes,
@@ -62,6 +69,8 @@ export function normalizeViewOptions(raw: unknown, base: ViewOptions = DEFAULT_V
   return {
     viewMode: r.viewMode === "logical" || r.viewMode === "full" ? r.viewMode : base.viewMode,
     showGrid: bool("showGrid"),
+    dimOnSelect: bool("dimOnSelect"),
+    dimStrength: num("dimStrength", 0, MAX_DIM_STRENGTH),
     showLabels: bool("showLabels"),
     showMarkers: bool("showMarkers"),
     showAttributes: bool("showAttributes"),
@@ -83,6 +92,15 @@ export function normalizeViewOptions(raw: unknown, base: ViewOptions = DEFAULT_V
     undoLimit: typeof r.undoLimit === "number" && Number.isFinite(r.undoLimit) ? Math.min(MAX_UNDO_LIMIT, Math.max(0, Math.round(r.undoLimit))) : base.undoLimit,
   };
 }
+
+/**
+ * How dark the spotlight behind a **focused scenario step** is. Clicking a step in the Scenarios panel is asking
+ * "show me this one", so it always dims the rest — the `dimOnSelect` setting is about selecting on the diagram
+ * itself, not about this. The user's strength is used when they have dimming on; with it off (or at zero) the
+ * default strength keeps the spotlight visible, because dimming is the whole point of the gesture.
+ */
+export const focusDimStrength = (s: Pick<DesignSettings, "dimOnSelect" | "dimStrength">): number =>
+  s.dimOnSelect && s.dimStrength > 0 ? s.dimStrength : DEFAULT_SETTINGS.dimStrength;
 
 /** Compile-time guarantee that every diagram setting is application-wide (fails to build if a key is missing above). */
 const _everySettingIsGlobal: Exclude<keyof DesignSettings, ViewSettingKey> extends never ? true : never = true;

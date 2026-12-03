@@ -93,11 +93,12 @@ describe("importer behaviour documented in the protocol", () => {
     });
     expect(DEFAULT_SETTINGS).toMatchObject({
       logicalMandatory: ["pk", "fk"], cornerRadius: 10, lineWidth: 1.5, lineColor: "#64748b", stubLength: 20, defaultTableColor: "#3b82f6",
-      viewMode: "full", showGrid: true, showMarkers: true, showLabels: true, showAttributes: true, showDescriptions: true, hideGroups: false,
+      viewMode: "full", showGrid: false, showMarkers: true, showLabels: true, showAttributes: true, showDescriptions: true, hideGroups: false,
+      dimOnSelect: true, dimStrength: 0.32,
     });
   });
 
-  it("snaps to the grid, enforces min width, and repairs the documented fields", () => {
+  it("snaps to the placement grid, enforces min width, and repairs the documented fields", () => {
     const { data } = parseJson(wrap({
       tableGroups: [{ id: "g", name: "G" }],
       settings: { logicalMandatory: ["nn", "bogus", "nn"] },
@@ -107,7 +108,8 @@ describe("importer behaviour documented in the protocol", () => {
       ],
       relationships: [{ id: "r", fromTableId: "a", fromColumnId: "x", toTableId: "b", toColumnId: "y", labelPos: { from: "middle", distance: 3 } }],
     }));
-    expect([data.tables[0].x, data.tables[0].y, data.tables[0].width]).toEqual([10, 30, 160]);
+    // Positions and a fixed width snap to the placement grid (40), not to the layout quantum (10).
+    expect([data.tables[0].x, data.tables[0].y, data.tables[0].width]).toEqual([0, 40, 160]);
     expect(data.tables[0].groupId).toBe("g");
     expect(data.tables[1].groupId).toBeNull();
     expect("settings" in data).toBe(false); // settings are application-wide: a legacy block is ignored

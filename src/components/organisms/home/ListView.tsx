@@ -32,7 +32,7 @@ export function ListView({
             {head(showLocation ? "Location" : "Description", null, "hidden md:table-cell")}
             {head("Tables", "tables", "w-20 hidden sm:table-cell")}
             {head("Updated", "updated", "w-44 hidden lg:table-cell")}
-            <th className="w-24" />
+            <th className="w-12" />
           </tr>
         </thead>
         <tbody>
@@ -80,7 +80,7 @@ function DesignRow({ design: d, location, actions }: { design: DesignSummary; lo
       {...sel.props}
       aria-selected={sel.selected}
       onContextMenu={contextMenu(actions, () => actions.designMenu(d))}
-      className={`border-b border-slate-100 last:border-0 ${sel.selected ? "bg-blue-50 shadow-[inset_3px_0_0_#3b82f6]" : "hover:bg-slate-50"}`}
+      className={`cursor-pointer border-b border-slate-100 last:border-0 ${sel.selected ? "bg-blue-50 shadow-[inset_3px_0_0_#3b82f6]" : "hover:bg-slate-50"}`}
     >
       <td className="px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -98,12 +98,7 @@ function DesignRow({ design: d, location, actions }: { design: DesignSummary; lo
       <td className="hidden whitespace-nowrap px-3 py-2 text-slate-500 lg:table-cell" title={new Date(d.updatedAt).toLocaleString()}>
         {new Date(d.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
       </td>
-      <td className="px-2 py-1">
-        <div className="flex items-center justify-end gap-1">
-          <Link href={`/designs/${d.id}`} data-no-select className="rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-blue-700">Open</Link>
-          <MoreButton onClick={buttonMenu(actions, () => actions.designMenu(d))} />
-        </div>
-      </td>
+      <td className="px-2 py-1 text-right"><MoreButton onClick={buttonMenu(actions, () => actions.designMenu(d))} /></td>
     </tr>
   );
 }

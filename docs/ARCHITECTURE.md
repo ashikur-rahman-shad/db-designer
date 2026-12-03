@@ -12,14 +12,23 @@ src/
   components/             Atomic design
     atoms/                Button, IconButton, TextInput, TextArea, SelectInput, Chip, Checkbox, Label
     molecules/            Field, Modal, MenuDropdown, ColorPicker, ColumnEditor, ForeignKeyPicker, DesignCard, DesignMetaForm
-    organisms/            Canvas, TableNode (position/drag/resize), TableCard (presentational table, also used by TableDetailPanel, where InlineRowEditor edits a double-clicked column / group row or the header in place, and RowGutters lets rows be dragged by pressing on them away from text (no buttons); drop positions come from domain/rowDrag), RelationshipLayer, SidePanel, TablePropertiesPanel,
+    organisms/            Canvas (three layers: blank background, RegionLayer, tables; the MenuBar's Regions button picks which
+                          one the pointer works on), RegionLayer + RegionPropertiesPanel (background regions), TableNode (position/drag/resize), TableCard (presentational table, also used by TableDetailPanel, where InlineRowEditor edits a double-clicked column / group row or the header in place, and RowGutters lets rows be dragged by pressing on them away from text (no buttons); drop positions come from domain/rowDrag), RelationshipLayer, SidePanel, TablePropertiesPanel,
                           RelationshipPanel, MenuBar, SettingsModal, ImportModal, ExportSqlModal, DesignInfoModal
     templates/            DesignListTemplate, EditorTemplate (page-level composition, autosave)
-  domain/                 Pure TypeScript, no React/DOM: types, factories, layout metrics, routing
-  lib/                    sql/{tokenizer,import,export}, json, download
+  domain/                 Pure TypeScript, no React/DOM: types, factories, grid (GRID/PLACE_GRID, snap/snapPos), region geometry, layout metrics, routing
+  lib/                    sql/{tokenizer,import,export}, json, download, friendlyNames (the app-wide "friendly column names" reading preference)
   store/editorStore.ts    Zustand+Immer store: the editor's single source of truth
   server/                 db.ts (SQLite connection + schema), designRepository.ts
 ```
+**Two grids** (`domain/grid.ts`): `PLACE_GRID` (40px, = 4 × `GRID`) is the placement grid — the squares drawn on the canvas and
+what `snapPos()` snaps positions to (table x/y, a fixed table width, region corners, and a relationship's middle run with the
+dot that adjusts it: `routeRelationship` puts `xm` and `route.handle` on a grid line with `onGrid()`, which keeps the dot on the
+run when the run is too short to hold one). `GRID` (10px) is the layout quantum that
+`snap()` defaults to: row heights, automatic widths, line clearances and the `bend` of a relationship are counted in it, and it
+is baked into saved designs, which is why the two are separate — the drawn grid can be made coarser without reshaping a single
+table or moving a bent line.
+
 Dependency direction: `app → components → store → domain`; `lib → domain`; `server → domain`. Atoms never import the store;
 molecules are prop-driven; organisms/templates may use the store.
 
@@ -29,6 +38,19 @@ molecules are prop-driven; organisms/templates may use the store.
   (`kind: "column" | "group"`; a group holds its own `items[]`, so groups can contain groups — older data with a group's
   `columns[]` is read into `items` by `normalizeDesignData`). Tree helpers live in `domain/model.ts` (`allColumns`, `allGroups`,
   `findGroup`, `locateItem`, `groupPath`, `detachItem`, `groupChoices`). This nesting makes custom order and optional grouping trivial.
+- `regions[]` – `{ id, label, description, points[], color, fillOpacity, strokeOpacity, strokeWidth }`: the **background-region
+  layer**, irregular polygons drawn behind the tables to mark areas of the diagram. `points` are the corners in drawing order
+  (world coordinates, grid-snapped); the polygon closes itself, so the first corner is never repeated — `domain/region.ts` holds
+  all of the geometry (bbox, area, centroid, point-in-polygon, edge midpoints / nearest edge for adding corners, `cleanPoints`)
+  and is used by the canvas layer, the properties panel and the SVG export alike. `color` is the single colour of the shape:
+  `regionPaint(region, { mode, paper })` turns it into the body and border paint: `"solid"` (the default — the colour mixed
+  into `paper`, a hex paper giving a hex result for an SVG file and `var(--paper)` a theme-following `color-mix()`) is the
+  finished look used by the panel preview, the export and the tables layer with the grid off, so canvas and file match
+  exactly; `"working"` is an `rgba()` paint, really see-through. `canvasPaintMode({ layerActive, showGrid })` picks between
+  them for the canvas: see-through while the region layer is active (it covers the tables) or while the grid is shown (the
+  grid is drawn under the regions and has to carry on through them). Translucency always lives in the colour, never in an
+  `opacity` / `fill-opacity` attribute. A region is decoration, not a grouping: the tables inside it are
+  not members of it (that is `tableGroups`). Paint order = array order.
 - `tableGroups[]` – `{ id, name, description }`: named sets of tables; a table points to one via `groupId` (null = ungrouped). Separate from the
   *column* groups that live inside `table.items`. Deleting a group clears `groupId` on its tables; on import dangling ids are dropped.
 - `relationships[]` – a foreign key `from` (child column) → `to` (parent column), with `onDelete`, `onUpdate`, `label`, `bend`.
@@ -39,7 +61,11 @@ molecules are prop-driven; organisms/templates may use the store.
 
 SQLite tables:
 - `app_settings(key, value JSON, updated_at)` – software-wide preferences; currently the **diagram settings** (`viewOptions`:
-  every `DesignSettings` field — view toggles *and* rendering settings — plus panels and undo limit; `domain/viewOptions.ts`). `server/settingsRepository.ts`, `GET/PUT /api/settings/view`.
+  every `DesignSettings` field — view toggles *and* rendering settings, including `dimOnSelect` / `dimStrength` (the selection
+  spotlight, capped at `MAX_DIM_STRENGTH` = 0.5) — plus panels and undo limit; `domain/viewOptions.ts`). The dimming colour comes
+  from the theme (`--dim-rgb`) and only its alpha is the setting, so it stays right in both themes. Defaults live in
+  `DEFAULT_SETTINGS` and apply to a fresh installation only — stored options are merged over them, so changing a default (the grid
+  now starts off) never overrides what a user has already chosen. `server/settingsRepository.ts`, `GET/PUT /api/settings/view`.
   The editor page passes them to `EditorTemplate`, whose `load()` puts them in the store's `settings` (defaults if none are stored yet);
   a store subscription saves changes (debounced). Group collapse is session state: `load()` collapses every column group and
   `transient()` store updates (diagram settings, collapse) never bump `rev`; `comparableContent()` ignores the `settings` block that rows from older versions may still contain (`normalizeDesignData` drops it on read).
@@ -60,12 +86,36 @@ SQLite tables:
   - Tree building, filtering, sorting and cycle checks are pure helpers in `domain/folderTree.ts`. The home UI is `templates/DesignListTemplate.tsx`
     with `organisms/home/` (FolderSidebar, Breadcrumbs, Grid/List/TreeView, MoveToFolderModal; `homeDnd.tsx` = one shared drag-and-drop
     context so only the innermost hovered target highlights; `homeActions.ts` = the actions/menus every view uses, shown via `ContextMenu`;
-    `homeSelection.tsx` = multi-selection context + `useSelectable(item, scope)`, which handles Ctrl/⌘/Shift clicks in the capture
-    phase and drags the whole selection — drag payloads are arrays of `{ kind, id }`).
+    `homeSelection.tsx` = multi-selection context + `useSelectable(item, scope, onOpen)`, which handles clicks in the capture
+    phase — a plain click opens the item (`onOpen`; the item's own `<Link>` is suppressed so every part of a card / row opens the
+    same way), while Ctrl/⌘+click, Shift+click and checkbox mode select — and drags the whole selection; drag payloads are arrays
+    of `{ kind, id }`).
 - `design_versions(id, design_id → designs ON DELETE CASCADE, version, note, name, short_description, long_description, data JSON, created_at, UNIQUE(design_id, version))`
   – immutable snapshots. `version = MAX(version) + 1` per design, computed inside a transaction (`server/versionRepository.ts`).
   "Modified since version" is computed by comparing the current state with the latest snapshot's content (not by timestamps).
 API: `POST /api/designs/:id/duplicate` (copy of the latest state, no versions), `GET/POST /api/designs/:id/versions`, `GET /api/designs/:id/versions/:n`, `POST /api/designs/:id/versions/:n/restore`.
+**Right-click.** `atoms/NoNativeContextMenu` (mounted once in `app/layout.tsx`) turns the browser menu off everywhere but in
+text fields. The canvas menu is store state (`canvasMenu`: a screen point + a `CanvasMenuTarget` — table / column / group /
+region / empty canvas), opened by `TableNode`, `RegionLayer` and `Canvas` and drawn by `organisms/CanvasContextMenu` inside
+`molecules/PointerPopover` (a panel at a point: kept in the window, closed by Escape, a scroll, a resize or a press outside —
+`pointerdown`, so that press still does its own job). It is cleared by anything that changes what is on the canvas (`load`,
+`setMode`, `setActiveLayer`, `openDetail`). The menu only calls ordinary store actions, so every edit it makes is undoable and
+saved like any other. Duplication lives in `domain/copy.ts` (`copyName`, `copyItems` with its old→new id map, `asPlainCopy`)
+with `duplicateTable` / `duplicateColumn` / `duplicateGroup` in the store. In the table view `TableCard` has no menu: `onEdit`
+is wired to right-click as well as double-click, so a right-click edits the row in place.
+
+**Canvas layers.** The canvas is three layers: the blank background, the region layer, and the tables with their relationship
+lines. The store's `activeLayer` (`"tables" | "regions"`, view state, never saved) says which one the pointer works on; switching
+it clears the selection. While `"regions"` is active, `Canvas` raises `RegionLayer` above the tables (`z-30`) and wraps the whole
+table group in a `pointer-events: none` div, so drawing over a table can never grab the table; otherwise `RegionLayer` is rendered
+first (no z-index, so DOM order puts it under the lines and tables) and is deaf to the pointer. The layer has **no tool state**: the
+half-drawn outline lives in `RegionLayer`'s local state and *is* the draw mode, so an unfinished shape is never part of the
+design and nothing has to be switched off. A full-world transparent rect sits under the regions and collects presses: on empty
+canvas a press that moves starts an outline (first corner on the nearest grid crossing), and while an outline is in progress the
+regions go deaf so every press adds a corner (Enter / a double-click / clicking the first corner closes it, Esc throws it away).
+`setActiveLayer("regions")` is refused while `isReadOnly`, and `setMode`, `setSimulation` and `load` put the pointer back on the
+tables layer, so the Edit-only button can always be reached. Handle sizes are divided by the zoom to keep a constant screen size.
+
 Modes (top bar): **Edit**, **View** and **Simulate**. The store's `mode` is `"edit" | "view"` (view state, never saved);
 Simulate is `simulation.status`. `isReadOnly(s)` (= an old version is open, View mode, or the simulation is on) makes `mutate()`
 and undo / redo refuse every edit, and components read it with `useReadOnly()` to offer none: no table drag / resize, no line
@@ -177,7 +227,20 @@ are dropped, so user-entered text cannot inject markup. Each rendered block is w
 - `lib/themeBoot.ts` (server-safe constants + `THEME_BOOT_SCRIPT`, inlined in `<head>` by `app/layout.tsx`) sets `<html class="dark">`
   and `color-scheme` from the `dbd_theme` cookie before paint; `lib/theme.ts` (`useTheme`) changes it at runtime (cookie, live OS
   changes for "system", BroadcastChannel to other tabs); `lib/themeMenu.ts` is the shared Theme submenu.
+- `lib/theme.ts` also exports `useResolvedDark()` — "system" resolved and watching the `dark` class on `<html>`, so it follows every
+  way the theme can change — which `molecules/ThemeToggle` (the day / night / system icon switch in both top bars) uses for the System tooltip.
 - `globals.css` implements dark mode by **remapping Tailwind's colour variables** under `html.dark` (white/slate-50…200 → dark
   surfaces, slate-400…950 → light text, light tints of accent colours → dark tints, their deep shades → light), plus a few targeted
   class overrides (`text-white`, `text-blue-600/700`, …). Use `dark:` (custom variant on `.dark`) only for real exceptions
   (modal backdrop, dark chips). Canvas inline colours use CSS variables (`--paper`, `--grid-minor/major`, `--label-*`, `--zebra`).
+  **A shade used but not remapped keeps its light-theme value**, which is how dark-on-dark text creeps in (`text-violet-800` on
+  `bg-violet-100` made the Tx / Sub / Action / Step headers unreadable). To check: list every `text|bg|…-<color>-<shade>` in `src/`
+  and compare it with the `--color-*` names under `html.dark` — a shade ≥ 600 used as text, or ≤ 200 used as a background, must be
+  remapped or have a targeted override.
+- Two more things a palette remap cannot express, so they are variables of their own:
+  - **Tints of a table's colour** (`--tint-card/row/head/guide/select`, used by `TableCard` through `color-mix(… var(--tint-x), var(--paper))`).
+    The same percentage separates far less over a dark surface than over white, so the dark theme roughly doubles them — otherwise
+    column groups and their column boxes all collapse into one flat dark tone. `--ink` is what a colour is mixed with to make an
+    icon read on its own tint (black in light, white in dark).
+  - **Hover feedback**, which darkens in the light theme (`brightness-95`, `bg-black/10`) and therefore has to *lighten* on dark
+    surfaces: overridden under `html.dark`.

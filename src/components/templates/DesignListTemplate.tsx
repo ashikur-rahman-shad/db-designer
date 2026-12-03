@@ -580,7 +580,7 @@ export function DesignListTemplate({
               )}
             </DocumentsRegion>
             <p className="mt-2 hidden shrink-0 text-xs text-slate-400 sm:block">
-              Tip: Ctrl/⌘+click to select several items, Shift+click for a range; drag a selection onto a folder to move it all. Right-click empty space to create a folder or design here.
+              Tip: click an item to open it. Ctrl/⌘+click selects instead (Shift+click for a range, or use <b className="font-medium">Select</b>); drag a selection onto a folder to move it all. Right-click empty space to create a folder or design here.
             </p>
           </div>
         </MainArea>

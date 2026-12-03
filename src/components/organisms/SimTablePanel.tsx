@@ -4,12 +4,12 @@ import { selectedTableIds, useEditor } from "@/store/editorStore";
 import { useSimPage } from "@/lib/simulationApi";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
-import { friendlyName, ResultGrid, TransposedGrid } from "./SimGrid";
+import { nameLabel, useFriendlyNames } from "@/lib/friendlyNames";
+import { ResultGrid, TransposedGrid } from "./SimGrid";
 import { SimRowFormModal } from "./SimRowFormModal";
 
 const PAGE_SIZE = 20;
 const SWAP_KEY = "dbd.simSwapRowsColumns";
-const FRIENDLY_KEY = "dbd.simFriendlyNames";
 /** Wider than the Properties panel (w-96): the values need the room. */
 const WIDTH = "w-[34rem] max-w-[45vw]";
 
@@ -28,15 +28,9 @@ export function SimTablePanel() {
   const [swap, setSwap] = useState(() => {
     try { return localStorage.getItem(SWAP_KEY) !== "0"; } catch { return true; }
   });
-  // Column names with spaces instead of underscores / hyphens (off by default; remembered in this browser).
-  const [friendly, setFriendly] = useState(() => {
-    try { return localStorage.getItem(FRIENDLY_KEY) === "1"; } catch { return false; }
-  });
-  const toggleFriendly = (on: boolean) => {
-    setFriendly(on);
-    try { localStorage.setItem(FRIENDLY_KEY, on ? "1" : "0"); } catch { /* ignore */ }
-  };
-  const label = friendly ? friendlyName : undefined;
+  // Column names with spaces instead of underscores / hyphens: one preference for the whole app.
+  const [friendly, setFriendly] = useFriendlyNames();
+  const label = nameLabel(friendly);
   const toggleSwap = (on: boolean) => {
     setSwap(on);
     try { localStorage.setItem(SWAP_KEY, on ? "1" : "0"); } catch { /* ignore */ }
@@ -98,7 +92,7 @@ export function SimTablePanel() {
           Swap rows and columns
         </label>
         <label className="flex cursor-pointer items-center gap-1.5" title="Show column names with spaces instead of underscores and hyphens (customer_type → customer type)">
-          <input type="checkbox" checked={friendly} onChange={(e) => toggleFriendly(e.target.checked)} />
+          <input type="checkbox" checked={friendly} onChange={(e) => setFriendly(e.target.checked)} />
           Friendly names
         </label>
       </div>

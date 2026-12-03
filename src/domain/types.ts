@@ -130,6 +130,35 @@ export interface ScenarioGroup {
   description: string;
 }
 
+/**
+ * A background region: an irregular polygon drawn on its own layer between the blank canvas and the tables, to mark
+ * an area of the diagram ("Billing", "Read model", ...). It is a free shape, not tied to any table: tables that happen
+ * to sit inside it are not members of it and nothing about them changes.
+ *
+ * `color` is the one colour of the shape: the body and the border are both drawn in it, each with its own translucency
+ * (`fillOpacity` / `strokeOpacity`), so the diagram underneath stays readable through the region.
+ */
+export interface Region {
+  id: string;
+  /** Short title drawn in the middle of the region ("" = none). */
+  label: string;
+  /** Free text about the region; drawn under the label when the "Show descriptions" setting is on ("" = none). */
+  description: string;
+  /**
+   * The corners, in drawing order (world coordinates, snapped to the grid). The polygon is always closed:
+   * the last corner connects back to the first one, so the shape never has to be closed by hand. Never fewer than 3.
+   */
+  points: Point[];
+  /** The region's colour (`#rrggbb`), used for both the body and the border. */
+  color: string;
+  /** Translucency of the body, 0 (invisible) .. 1 (opaque). */
+  fillOpacity: number;
+  /** Translucency of the border, 0 .. 1. */
+  strokeOpacity: number;
+  /** Border width in world px (0 = no border). */
+  strokeWidth: number;
+}
+
 export interface LabelPlacement {
   from: "start" | "end";
   distance: number;
@@ -195,6 +224,17 @@ export interface DesignSettings {
   /** Length (px) of the straight stub leaving a table before the line may turn. */
   stubLength: number;
   showGrid: boolean;
+  /**
+   * Dim the rest of the canvas while something **picked on the diagram** — a table, or a column / group in one — is
+   * selected: the "spotlight" that makes the selection stand out. Off = picking on the diagram dims nothing.
+   * It does not govern a focused scenario step: clicking a step in the Scenarios panel always dims the rest.
+   */
+  dimOnSelect: boolean;
+  /**
+   * How dark that dimming is, 0 (invisible) .. `MAX_DIM_STRENGTH`. It never goes beyond half, because the canvas
+   * underneath has to stay readable: the point is to push the rest back, not to hide it.
+   */
+  dimStrength: number;
   showMarkers: boolean;
   showLabels: boolean;
   /**
@@ -218,6 +258,8 @@ export interface DesignSettings {
 export interface DesignData {
   tableGroups: TableGroup[];
   tables: TableModel[];
+  /** Background regions (the polygon layer), in paint order: later ones are drawn over earlier ones. */
+  regions: Region[];
   relationships: Relationship[];
   scenarios: Scenario[];
   scenarioGroups: ScenarioGroup[];

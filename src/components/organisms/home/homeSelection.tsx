@@ -44,21 +44,14 @@ const TOGGLE = "[data-select-toggle]";
 
 /**
  * Everything that makes an item selectable and draggable:
- * - Ctrl+click (Windows/Linux) or ⌘+click (Mac) toggles it, Shift+click selects a range, in checkbox mode a plain
- *   click toggles. These clicks never open the item. On a Mac, Ctrl+click adds an unselected item and opens the menu on
- *   a selected one (it is the system right-click there).
- * - A plain click selects just this item; clicking it again (when it is the only one selected) deselects it.
- * - Only a double-click opens (`onOpen`). Keyboard activation (Enter on a link / button) still opens directly.
+ * - **A plain click opens the item** (`onOpen`): a design in the editor, a folder in the main area. Keyboard
+ *   activation (Enter on the item's link) opens it too, through the link itself.
+ * - Selecting is the deliberate gesture: Ctrl+click (Windows/Linux) or ⌘+click (Mac) toggles an item, Shift+click
+ *   selects a range, the checkbox toggles, and in checkbox mode ("Select" in the toolbar) a plain click toggles
+ *   instead of opening. None of those open the item. Escape clears the selection.
+ *   On a Mac, Ctrl+click adds an unselected item and opens the menu on a selected one (it is the system right-click there).
  * - Dragging a selected item drags the whole selection.
  */
-/**
- * Clicking the only selected item deselects it, but only once no second click follows: the first click of a double-click
- * must not drop the selection the double-click is about to open. One timer for the page (one pointer).
- */
-const DESELECT_DELAY = 250;
-let pendingDeselect: ReturnType<typeof setTimeout> | undefined;
-const cancelDeselect = () => { clearTimeout(pendingDeselect); pendingDeselect = undefined; };
-
 export function useSelectable(item: TreeItem, scope: SelectScope, onOpen?: () => void) {
   const { selected, selectMode, orders, setSelected, anchor } = useContext(SelectionContext);
   const key = keyOf(item);
@@ -95,18 +88,10 @@ export function useSelectable(item: TreeItem, scope: SelectScope, onOpen?: () =>
         if (t.closest(NO_SELECT)) return;
         if (selectMode) { handled(e); return toggle(); }
         if (e.detail === 0) return; // keyboard (Enter / Space): let the link or button open the item
-        handled(e); // a click never opens: no navigation, no folder change
-        if (e.detail >= 2) return cancelDeselect(); // second click of a double-click: keep the selection
+        // A plain click opens the item. The item's own link is bypassed (`preventDefault`) so that a card, a row and a
+        // tree line all open the same way, whichever part of them was clicked.
+        handled(e);
         anchor.current = key;
-        cancelDeselect();
-        if (isSelected && selected.size === 1) pendingDeselect = setTimeout(() => { pendingDeselect = undefined; setSelected(new Set()); }, DESELECT_DELAY);
-        else setSelected(new Set([key]));
-      },
-      onDoubleClick: (e: MouseEvent) => {
-        if ((e.target as HTMLElement).closest(NO_SELECT) || e.metaKey || e.ctrlKey || e.shiftKey || selectMode) return;
-        e.preventDefault();
-        cancelDeselect();
-        if (!(isSelected && selected.size === 1)) setSelected(new Set([key]));
         onOpen?.();
       },
       // On a Mac, Ctrl+click is the system right-click. On an unselected item it adds the item to the selection (like

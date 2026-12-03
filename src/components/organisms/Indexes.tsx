@@ -3,6 +3,7 @@ import { useState } from "react";
 import { allColumns, indexName } from "@/domain/model";
 import type { TableModel } from "@/domain/types";
 import { useEditor } from "@/store/editorStore";
+import { ColumnName } from "../atoms/ColumnName";
 import { Button } from "../atoms/Button";
 import { Checkbox } from "../atoms/Checkbox";
 import { Chip } from "../atoms/Chip";
@@ -61,7 +62,7 @@ export function Indexes({ table, onlyColumnIds, canAdd = true, newIndexColumnIds
                 const pos = ix.columnIds.indexOf(c.id);
                 return (
                   <Chip key={c.id} on={pos >= 0} onClick={() => toggle(c.id)} className="mono !text-xs" title="Click to add / remove; the order of selection is the key order">
-                    {pos >= 0 ? `${pos + 1}. ` : ""}{c.name}
+                    {pos >= 0 ? `${pos + 1}. ` : ""}<ColumnName name={c.name} />
                   </Chip>
                 );
               })}

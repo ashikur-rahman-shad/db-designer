@@ -1,12 +1,15 @@
 import { create } from "zustand";
 import { current, original } from "immer";
 import { immer } from "zustand/middleware/immer";
-import { GRID, newColumn, newDummyRow, newGroup, newIndex, newRelationship, newScenario, newScenarioGroup, newTable, newTableGroup, snap } from "@/domain/factory";
+import { REGION_COLORS, newColumn, uid, newDummyRow, newGroup, newIndex, newRegion, newRelationship, newScenario, newScenarioGroup, newTable, newTableGroup, snapPos } from "@/domain/factory";
+import { asPlainCopy, columnNamesOf, copyItems, copyName } from "@/domain/copy";
+import { PLACE_GRID } from "@/domain/grid";
+import { cleanPoints, MIN_REGION_POINTS, snapPoints } from "@/domain/region";
 import { allColumns, allGroups, detachItem, findColumn, findGroup, hasItem, itemGroups, locateItem, pruneDummyValues, pruneIndexes, pruneRelationships, scenarioGroupTxNos, scenarioTableIds } from "@/domain/model";
 import type { SimulationInfo } from "@/lib/simulationTypes";
 import { DEFAULT_UNDO_LIMIT, DEFAULT_VIEW_OPTIONS, MAX_UNDO_LIMIT, normalizeViewOptions, pickViewSettings, settingsOf, type ViewOptions } from "@/domain/viewOptions";
 import type {
-  Column, ColumnGroup, Design, DesignData, DesignMeta, DesignSettings, DummyRow, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableItem, TableModel, VersionInfo, ViewingVersion,
+  Column, ColumnGroup, Design, DesignData, DesignMeta, DesignSettings, DummyRow, Point, Region, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableItem, TableModel, VersionInfo, ViewingVersion,
 } from "@/domain/types";
 
 /**
@@ -15,6 +18,8 @@ import type {
  */
 export type Selection =
   | { type: "table" | "relationship"; id: string }
+  /** A background region of the polygon layer (its label, description and colour are edited in the Properties panel). */
+  | { type: "region"; id: string }
   /** A scenario: edited in the Properties panel (the Scenarios panel on the left is view-only). */
   | { type: "scenario"; id: string }
   /** A scenario group (edited in the Properties panel too). */
@@ -41,14 +46,18 @@ export function useScenarioTables(): Set<string> | null {
 }
 
 /**
- * The step (dummy row) clicked in the Scenarios panel, while its scenario is still selected; null otherwise.
- * Its table gets a second, stronger highlight on the canvas.
+ * The step (dummy row) clicked in the Scenarios panel, **while its scenario is still the selection**. Anything that
+ * changes the selection therefore ends the focus and its spotlight: clicking empty canvas (which selects nothing),
+ * picking another table, or selecting a different scenario.
  */
+export function activeScenarioFocus(s: Pick<EditorState, "scenarioFocus" | "selection">): ScenarioFocus | null {
+  const f = s.scenarioFocus;
+  return f && s.selection?.type === "scenario" && s.selection.id === f.scenarioId ? f : null;
+}
+
+/** `activeScenarioFocus` of the current state, for components. Its table gets a second, stronger highlight on the canvas. */
 export function useScenarioFocus(): ScenarioFocus | null {
-  return useEditor((s) => {
-    const f = s.scenarioFocus;
-    return f && s.selection?.type === "scenario" && s.selection.id === f.scenarioId ? f : null;
-  });
+  return useEditor(activeScenarioFocus);
 }
 
 export interface ScenarioFocus {
@@ -92,6 +101,7 @@ function insertAt(list: TableItem[], item: TableItem, place: InsertPlace = "end"
 function selectionStillValid(sel: Selection, data: DesignData): boolean {
   if (!sel) return true;
   if (sel.type === "relationship") return data.relationships.some((r) => r.id === sel.id);
+  if (sel.type === "region") return (data.regions ?? []).some((r) => r.id === sel.id);
   if (sel.type === "scenario") return (data.scenarios ?? []).some((x) => x.id === sel.id);
   if (sel.type === "scenarioGroup") return (data.scenarioGroups ?? []).some((x) => x.id === sel.id);
   if (sel.type === "tables") return sel.ids.every((id) => data.tables.some((t) => t.id === id));
@@ -133,6 +143,30 @@ export type SaveStatus = "saved" | "dirty" | "saving" | "error";
  */
 export type EditorMode = "edit" | "view";
 
+/** What a right-click on the canvas points at (the menu shows that thing's basic properties). */
+export type CanvasMenuTarget =
+  | { type: "table"; id: string }
+  | { type: "column" | "group"; tableId: string; id: string }
+  | { type: "region"; id: string }
+  /** Empty canvas: `x` / `y` are world coordinates, where a new table would go. */
+  | { type: "canvas"; x: number; y: number };
+
+/** The open right-click menu: what it is about, and where on the screen it was asked for. */
+export interface CanvasMenu {
+  at: { x: number; y: number };
+  target: CanvasMenuTarget;
+}
+
+/**
+ * Which layer of the canvas the pointer works on. "tables" is the normal one (tables and relationship lines).
+ * "regions" raises the background-region layer above the tables and makes it the only one that answers the pointer,
+ * so regions can be drawn over the diagram without the tables underneath getting in the way. A view state, never saved.
+ *
+ * The region layer has no tool to choose: pressing and dragging on empty canvas outlines a new region, pressing a
+ * region picks it (see `RegionLayer`). It is offered in Edit mode only, so leaving Edit goes back to "tables".
+ */
+export type CanvasLayer = "tables" | "regions";
+
 interface EditorState {
   id: string;
   meta: DesignMeta;
@@ -152,6 +186,14 @@ interface EditorState {
   scenarioFocus: ScenarioFocus | null;
   /** Focus a step of the selected scenario (the same step again, or null, clears it). */
   focusScenarioRow(focus: ScenarioFocus | null): void;
+  /** The open canvas right-click menu (view state, never saved); null = none. */
+  canvasMenu: CanvasMenu | null;
+  openCanvasMenu(menu: CanvasMenu): void;
+  closeCanvasMenu(): void;
+  /** The layer the pointer works on (see `CanvasLayer`). */
+  activeLayer: CanvasLayer;
+  /** Switch layers. Leaving a layer drops the selection, so the Properties panel always shows something from the active layer. */
+  setActiveLayer(layer: CanvasLayer): void;
   /** Whether the Properties panel is visible (UI preference, not saved with the design). */
   panelOpen: boolean;
   /** Text typed in the top-bar search (not persisted); "" = no search. */
@@ -219,11 +261,19 @@ interface EditorState {
   setTablesGroup(ids: string[], groupId: string | null): void;
   deleteTables(ids: string[]): void;
   deleteTable(id: string): void;
+  /**
+   * A copy of the table beside the original, named `<name>_copy`: its columns, groups and indexes, with fresh ids.
+   * Relationships and dummy rows are NOT copied — a foreign key and a `(txNo, subTxNo)` pair each belong to one
+   * place in the design, so copying them would duplicate what has to stay unique. Returns the new table's id.
+   */
+  duplicateTable(id: string): string | null;
 
   /** Adds a column to the table / group `groupId`: at `place` in it (default: at the end). Returns its id. */
   addColumn(tableId: string, groupId?: string | null, place?: InsertPlace): string;
   updateColumn(tableId: string, colId: string, patch: Partial<Omit<Column, "id" | "kind">>): void;
   deleteColumn(tableId: string, colId: string): void;
+  /** A copy of the column right after it, named `<name>_copy` (never a second primary key / identity column). */
+  duplicateColumn(tableId: string, colId: string): string | null;
   /** Add an index on the given columns (default: none yet; the caller then picks columns). */
   addIndex(tableId: string, init?: Partial<Pick<TableIndex, "name" | "columnIds" | "unique">>): string;
   updateIndex(tableId: string, indexId: string, patch: Partial<Pick<TableIndex, "name" | "columnIds" | "unique">>): void;
@@ -244,6 +294,8 @@ interface EditorState {
   updateGroup(tableId: string, groupId: string, patch: Partial<Pick<ColumnGroup, "name" | "description" | "collapsed">>): void;
   /** Removes the group; its columns and sub-groups are kept, one level up. */
   deleteGroup(tableId: string, groupId: string): void;
+  /** A copy of the group right after it (with everything in it), named `<name>_copy`; its columns are renamed too. */
+  duplicateGroup(tableId: string, groupId: string): string | null;
   moveItem(tableId: string, itemId: string, dir: -1 | 1): void;
 
   addDummyRow(tableId: string, init?: Partial<Omit<DummyRow, "id">>): string;
@@ -263,6 +315,22 @@ interface EditorState {
   setForeignKey(tableId: string, colId: string, target: { tableId: string; columnId: string } | null): void;
   updateRelationship(id: string, patch: Partial<Omit<Relationship, "id">>): void;
   deleteRelationship(id: string): void;
+
+  /**
+   * Background regions (the polygon layer). `points` are world coordinates in drawing order; the polygon closes
+   * itself, so the first corner never has to be repeated. A shape with fewer than 3 corners is refused.
+   */
+  addRegion(points: Point[]): string | null;
+  updateRegion(id: string, patch: Partial<Omit<Region, "id" | "points">>): void;
+  /** Replace a region's outline (used by moving the whole shape and by dragging a single corner). */
+  setRegionPoints(id: string, points: Point[]): void;
+  /** Add a corner at `index` (so `index` = 1 splits the edge between the first and the second corner). */
+  insertRegionPoint(id: string, index: number, at: Point): void;
+  /** Remove a corner (refused when only the minimum of 3 would be left). */
+  deleteRegionPoint(id: string, index: number): void;
+  deleteRegion(id: string): void;
+  /** Paint order within the layer: regions drawn later cover earlier ones. */
+  moveRegionToEnd(id: string, where: "front" | "back"): void;
 
   updateSettings(patch: Partial<DesignSettings>): void;
 
@@ -348,7 +416,7 @@ export const useEditor = create<EditorState>()(
     return {
       id: "",
       meta: { name: "", shortDescription: "", longDescription: "" },
-      data: { tableGroups: [], tables: [], relationships: [], scenarios: [], scenarioGroups: [] },
+      data: { tableGroups: [], tables: [], relationships: [], regions: [], scenarios: [], scenarioGroups: [] },
       settings: settingsOf(DEFAULT_VIEW_OPTIONS),
       rev: 0,
       loadSeq: 0,
@@ -365,6 +433,20 @@ export const useEditor = create<EditorState>()(
         }),
       hoverRelId: null,
       setHoverRel: (id) => set((s) => { if (s.hoverRelId !== id) s.hoverRelId = id; }),
+      canvasMenu: null,
+      openCanvasMenu: (menu) => set((s) => { s.canvasMenu = menu; }),
+      closeCanvasMenu: () => set((s) => { if (s.canvasMenu) s.canvasMenu = null; }),
+      activeLayer: "tables",
+      setActiveLayer: (layer) =>
+        set((s) => {
+          if (s.activeLayer === layer) return;
+          // The region layer is for drawing, so it is offered in Edit mode only: nothing can put the pointer there
+          // while the design is read-only (View, Simulate, an old version), which would leave no way back.
+          if (layer === "regions" && isReadOnly(s)) return;
+          s.activeLayer = layer;
+          s.selection = null;
+          s.canvasMenu = null;
+        }),
       panelOpen: true,
       scenarioPanelOpen: false,
       setScenarioPanelOpen: (open) => set((s) => { s.scenarioPanelOpen = open; }),
@@ -384,7 +466,13 @@ export const useEditor = create<EditorState>()(
       updatedAt: new Date().toISOString(),
       viewing: null,
       mode: "edit",
-      setMode: (mode) => set((s) => { s.mode = mode; }),
+      setMode: (mode) =>
+        set((s) => {
+          s.mode = mode;
+          s.canvasMenu = null;
+          // The region layer is an Edit-mode thing: leaving Edit puts the pointer back on the tables.
+          if (mode !== "edit" && s.activeLayer !== "tables") { s.activeLayer = "tables"; s.selection = null; }
+        }),
       past: [],
       future: [],
       undoLimit: DEFAULT_UNDO_LIMIT,
@@ -398,9 +486,13 @@ export const useEditor = create<EditorState>()(
       redo: () => travel("future"),
       setVersionInfo: (v) => set((s) => { s.versionInfo = v; }),
       setPanelOpen: (open) => set((s) => { s.panelOpen = open; }),
-      openDetail: (id) => set((s) => { if (id !== s.detailTableId) s.detailTab = "structure"; s.detailTableId = id; }),
+      openDetail: (id) => set((s) => { if (id !== s.detailTableId) s.detailTab = "structure"; s.detailTableId = id; s.canvasMenu = null; }),
       simulation: { status: "off", info: null, dataRev: 0 },
-      setSimulation: (patch) => set((s) => { Object.assign(s.simulation, patch); }),
+      setSimulation: (patch) =>
+        set((s) => {
+          Object.assign(s.simulation, patch);
+          if (s.simulation.status !== "off" && s.activeLayer !== "tables") { s.activeLayer = "tables"; s.selection = null; }
+        }),
       bumpSimulationData: () => set((s) => { s.simulation.dataRev++; }),
 
       load: (d, versionInfo, viewing, viewOptions) =>
@@ -430,6 +522,8 @@ export const useEditor = create<EditorState>()(
           s.saveStatus = "saved";
           s.selection = null;
           s.scenarioFocus = null;
+          s.activeLayer = "tables";
+          s.canvasMenu = null;
         }),
       setSaveStatus: (st) => set((s) => { s.saveStatus = st; }),
       setView: (v) => set((s) => { Object.assign(s.view, v); }),
@@ -459,7 +553,7 @@ export const useEditor = create<EditorState>()(
         }),
 
       addTable: (x, y) => {
-        const t = newTable({ x: snap(x), y: snap(y), name: "", color: "" });
+        const t = newTable({ x: snapPos(x), y: snapPos(y), name: "", color: "" });
         let id = t.id;
         mutate((s) => {
           let n = s.data.tables.length + 1;
@@ -472,10 +566,10 @@ export const useEditor = create<EditorState>()(
         return id;
       },
       updateTable: (id, patch) => mutate((s) => { const t = table(s, id); if (t) Object.assign(t, patch); }),
-      moveTable: (id, x, y) => mutate((s) => { const t = table(s, id); if (t) { t.x = snap(x); t.y = snap(y); } }),
+      moveTable: (id, x, y) => mutate((s) => { const t = table(s, id); if (t) { t.x = snapPos(x); t.y = snapPos(y); } }),
       moveTables: (entries) =>
         mutate((s) => {
-          for (const e of entries) { const t = table(s, e.id); if (t) { t.x = snap(e.x); t.y = snap(e.y); } }
+          for (const e of entries) { const t = table(s, e.id); if (t) { t.x = snapPos(e.x); t.y = snapPos(e.y); } }
         }),
       updateTables: (ids, patch) => mutate((s) => { for (const id of ids) { const t = table(s, id); if (t) Object.assign(t, patch); } }),
       setTablesGroup: (ids, groupId) => mutate((s) => { for (const id of ids) { const t = table(s, id); if (t) t.groupId = groupId; } }),
@@ -492,6 +586,37 @@ export const useEditor = create<EditorState>()(
           s.data.relationships = s.data.relationships.filter((r) => r.fromTableId !== id && r.toTableId !== id);
           s.selection = null;
         }),
+
+      duplicateTable: (id) => {
+        let copyId: string | null = null;
+        mutate((s) => {
+          const t = table(s, id);
+          if (!t) return;
+          const taken = new Set(s.data.tables.map((x) => x.name.trim().toLowerCase()));
+          const copy: TableModel = {
+            ...structuredClone(current(t) ?? t),
+            id: uid("tbl"),
+            name: copyName(t.name, (n) => taken.has(n.trim().toLowerCase())),
+            // Beside the original, one grid square down and to the right, so the copy is visible and not on top of it.
+            x: t.x + PLACE_GRID, y: t.y + PLACE_GRID,
+            items: [],
+            indexes: [],
+            // A dummy row's (txNo, subTxNo) names one step of one story: copying them would use each pair twice.
+            dummyRows: [],
+          };
+          const idMap = new Map<string, string>();
+          copy.items = copyItems(structuredClone(current(t)?.items ?? t.items), idMap);
+          // Indexes come along, pointing at the copy's own columns.
+          for (const ix of t.indexes) {
+            const columnIds = ix.columnIds.map((c) => idMap.get(c)).filter((c): c is string => !!c);
+            if (columnIds.length === ix.columnIds.length) copy.indexes.push({ ...newIndex(), ...structuredClone(current(ix) ?? ix), id: uid("idx"), columnIds });
+          }
+          s.data.tables.push(copy);
+          s.selection = { type: "table", id: copy.id };
+          copyId = copy.id;
+        });
+        return copyId;
+      },
 
       addColumn: (tableId, groupId, place) => {
         const c = newColumn({ name: "column" });
@@ -522,6 +647,26 @@ export const useEditor = create<EditorState>()(
           pruneDummyValues(t);
           pruneRelationships(s.data);
         }),
+      duplicateColumn: (tableId, colId) => {
+        let copyId: string | null = null;
+        mutate((s) => {
+          const t = table(s, tableId);
+          if (!t) return;
+          const at = locateItem(t, colId);
+          const original = at?.list[at.index];
+          if (!at || !original || original.kind !== "column") return;
+          const taken = columnNamesOf(t.items);
+          const copy: Column = {
+            ...asPlainCopy(structuredClone(current(original) ?? original)),
+            id: uid("col"),
+            name: copyName(original.name, (n) => taken.has(n.trim().toLowerCase())),
+          };
+          at.list.splice(at.index + 1, 0, copy);
+          copyId = copy.id;
+        });
+        return copyId;
+      },
+
       addIndex: (tableId, init = {}) => {
         const ix = newIndex(init);
         mutate((s) => { table(s, tableId)?.indexes.push(ix); });
@@ -619,6 +764,33 @@ export const useEditor = create<EditorState>()(
           if (!at || !g || g.kind !== "group") return;
           at.list.splice(at.index, 1, ...g.items);
         }),
+      duplicateGroup: (tableId, groupId) => {
+        let copyId: string | null = null;
+        mutate((s) => {
+          const t = table(s, tableId);
+          if (!t) return;
+          const at = locateItem(t, groupId);
+          const original = at?.list[at.index];
+          if (!at || !original || original.kind !== "group") return;
+          const groupNames = new Set(allGroups(t).map((g) => g.name.trim().toLowerCase()));
+          const columnNames = columnNamesOf(t.items);
+          const copy = {
+            ...structuredClone(current(original) ?? original),
+            id: uid("grp"),
+            name: copyName(original.name, (n) => groupNames.has(n.trim().toLowerCase())),
+            // The copy lands in the same table, where column names have to stay unique.
+            items: copyItems(structuredClone(current(original)?.items ?? original.items), new Map(), (c) => {
+              const name = copyName(c.name, (n) => columnNames.has(n.trim().toLowerCase()));
+              columnNames.add(name.trim().toLowerCase());
+              return name;
+            }),
+          };
+          at.list.splice(at.index + 1, 0, copy);
+          copyId = copy.id;
+        });
+        return copyId;
+      },
+
       moveItem: (tableId, itemId, dir) =>
         mutate((s) => {
           const t = table(s, tableId);
@@ -702,6 +874,60 @@ export const useEditor = create<EditorState>()(
           s.selection = null;
         }),
 
+      addRegion: (points) => {
+        const clean = cleanPoints(points);
+        if (clean.length < MIN_REGION_POINTS) return null;
+        const r = newRegion({ points: clean });
+        mutate((s) => {
+          s.data.regions ??= [];
+          let n = s.data.regions.length + 1;
+          while (s.data.regions.some((o) => o.label === `Region ${n}`)) n++;
+          r.label = `Region ${n}`;
+          // Each new region gets the next colour of the palette, so neighbouring regions differ by default.
+          r.color = REGION_COLORS[s.data.regions.length % REGION_COLORS.length];
+          s.data.regions.push(r);
+          s.selection = { type: "region", id: r.id };
+        });
+        // Read-only: nothing was added, so there is no id to return.
+        return get().data.regions.some((x) => x.id === r.id) ? r.id : null;
+      },
+      updateRegion: (id, patch) =>
+        mutate((s) => { const r = s.data.regions.find((x) => x.id === id); if (r) Object.assign(r, patch); }),
+      setRegionPoints: (id, points) =>
+        mutate((s) => {
+          const r = s.data.regions.find((x) => x.id === id);
+          if (!r) return;
+          const snapped = snapPoints(points);
+          if (snapped.length < MIN_REGION_POINTS) return;
+          r.points = snapped;
+        }),
+      insertRegionPoint: (id, index, at) =>
+        mutate((s) => {
+          const r = s.data.regions.find((x) => x.id === id);
+          if (!r) return;
+          const i = Math.min(r.points.length, Math.max(0, index));
+          r.points.splice(i, 0, { x: snapPos(at.x), y: snapPos(at.y) });
+        }),
+      deleteRegionPoint: (id, index) =>
+        mutate((s) => {
+          const r = s.data.regions.find((x) => x.id === id);
+          if (!r || r.points.length <= MIN_REGION_POINTS || index < 0 || index >= r.points.length) return;
+          r.points.splice(index, 1);
+        }),
+      deleteRegion: (id) =>
+        mutate((s) => {
+          s.data.regions = s.data.regions.filter((r) => r.id !== id);
+          if (s.selection?.type === "region" && s.selection.id === id) s.selection = null;
+        }),
+      moveRegionToEnd: (id, where) =>
+        mutate((s) => {
+          const i = s.data.regions.findIndex((r) => r.id === id);
+          if (i < 0) return;
+          const [r] = s.data.regions.splice(i, 1);
+          if (where === "front") s.data.regions.push(r);
+          else s.data.regions.unshift(r);
+        }),
+
       updateSettings: (patch) => {
         // Diagram settings are software-wide (saved by EditorTemplate for every diagram), never an edit of this design.
         const view = pickViewSettings(patch);
@@ -731,4 +957,4 @@ export const useEditor = create<EditorState>()(
   }),
 );
 
-export { GRID };
+export { GRID, PLACE_GRID } from "@/domain/grid";

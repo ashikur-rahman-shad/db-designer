@@ -19,6 +19,7 @@ export function exportJson(meta: DesignMeta, data: DesignData, settings: DesignS
     version: JSON_VERSION,
     design: { ...meta },
     tableGroups: data.tableGroups,
+    regions: data.regions,
     tables: data.tables.map((t) => {
       const l = tableLayout(data, t, {}, settings);
       return { ...t, width: l.width, height: l.height };
@@ -52,7 +53,7 @@ export function parseJson(text: string): { meta: Partial<DesignMeta>; data: Desi
   // A `settings` block (files from older versions) is ignored: settings are application-wide.
   const tables = Array.isArray(raw.tables) ? raw.tables.map(({ height: _h, ...t }: Record<string, unknown>) => t) : raw.tables;
   const relationships = Array.isArray(raw.relationships) ? raw.relationships.map(({ route: _r, ...r }: Record<string, unknown>) => r) : raw.relationships;
-  return { meta, data: normalizeDesignData({ tableGroups: raw.tableGroups, tables, relationships, scenarios: raw.scenarios, scenarioGroups: raw.scenarioGroups }) };
+  return { meta, data: normalizeDesignData({ tableGroups: raw.tableGroups, tables, regions: raw.regions, relationships, scenarios: raw.scenarios, scenarioGroups: raw.scenarioGroups }) };
 }
 
 export function parseAnyImport(

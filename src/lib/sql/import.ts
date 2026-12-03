@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, newColumn, newGroup, newIndex, newRelationship, newTable, newTableGroup, snap } from "@/domain/factory";
+import { DEFAULT_SETTINGS, newColumn, newGroup, newIndex, newRelationship, newTable, newTableGroup, snapPos } from "@/domain/factory";
 import { allColumns } from "@/domain/model";
 import { tableLayout } from "@/domain/layout";
 import type { Column, ColumnGroup, DesignData, DesignMeta, RefAction, Relationship, TableGroup, TableModel } from "@/domain/types";
@@ -604,13 +604,13 @@ export function parseSql(sql: string): ImportResult {
     });
   }
 
-  const data: DesignData = { tableGroups, tables, relationships, scenarios: [], scenarioGroups: [] };
+  const data: DesignData = { tableGroups, tables, relationships, regions: [], scenarios: [], scenarioGroups: [] };
   autoLayout(data);
   if (tables.length === 0) warnings.push("No CREATE TABLE statements were found.");
   return { meta, data, warnings };
 }
 
-/** Arrange tables in a grid of rows, positions snapped to the grid. */
+/** Arrange tables in a grid of rows, positions snapped to the placement grid. */
 export function autoLayout(data: DesignData): void {
   const cols = Math.max(1, Math.ceil(Math.sqrt(data.tables.length)));
   const gapX = 140, gapY = 80;
@@ -618,7 +618,7 @@ export function autoLayout(data: DesignData): void {
   data.tables.forEach((t, idx) => {
     const { width, height } = tableLayout(data, t);
     if (idx > 0 && idx % cols === 0) { x = 40; y += rowH + gapY; rowH = 0; }
-    t.x = snap(x); t.y = snap(y);
+    t.x = snapPos(x); t.y = snapPos(y);
     x += width + gapX;
     rowH = Math.max(rowH, height);
   });

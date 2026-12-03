@@ -48,7 +48,9 @@ Read in this order — the documentation fields are where the intent lives:
 2. `tableGroups[]` (`name`, `description`) — the business areas; `tables[].groupId` says which table belongs to which.
 3. `tables[]` — `name` + `description`, then the `items` (columns). Column `description`, `enumValues` (the allowed vocabulary), `defaultValue` and `check` explain rules.
 4. `relationships[]` — how the tables connect; `label` is a human phrase for the link (e.g. `"places"`: a user *places* orders). Direction: `from` (child, holds the FK) → `to` (parent).
-5. `scenarioGroups[]` and `scenarios[]` — the business stories; follow a scenario's `transactionNos` into the tables' `dummyRows` (sorted by `txNo`, then `subTxNo`) to see each step.
+5. `regions[]` — how the author carved the diagram up into areas; a region's `label` / `description` names the part of the
+   system the tables inside it belong to (informally: nothing in the data links them).
+6. `scenarioGroups[]` and `scenarios[]` — the business stories; follow a scenario's `transactionNos` into the tables' `dummyRows` (sorted by `txNo`, then `subTxNo`) to see each step.
 Order of `items` is the intended column order. Primary keys (`primaryKey: true`) identify rows; `unique`, `notNull`, `autoIncrement` (identity) describe constraints.
 
 ---
@@ -61,6 +63,7 @@ Order of `items` is the intended column order. Primary keys (`primaryKey: true`)
   "version": 1,                    // informational (not checked on import)
   "design":   { name, shortDescription, longDescription },
   "tableGroups":   [ ... ],        // optional (default: none)
+  "regions":       [ ... ],        // optional (default: none) — background regions (the polygon layer)
   "tables":        [ ... ],        // optional (default: none)
   "relationships": [ ... ],        // optional (default: none)
   "scenarios":     [ ... ],        // optional (default: none)
@@ -203,6 +206,29 @@ One entry = one **column pair**. A composite foreign key is several entries (the
 
 A group lists no members itself: its scenarios are the ones whose `groupId` is its `id`.
 
+### 3.5.2 `regions[]` — background regions (the polygon layer)
+
+An irregular polygon drawn **behind the tables**, marking an area of the diagram ("Billing", "Read model", …). A region is
+free-floating decoration: it is **not** a grouping — the tables that happen to sit inside it are not members of it and
+nothing about them changes (that is what `tableGroups` is for).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | random | Unique (a repeated id gets a new one on import) |
+| `label` | string | `""` | Short title drawn in the middle of the region |
+| `description` | string | `""` | Free text; drawn under the label while *Show descriptions* is on |
+| `points` | `[{x,y}, …]` | — | **REQUIRED.** The corners in drawing order, in diagram coordinates. The polygon **closes itself**: do not repeat the first corner at the end. At least 3 corners after snapping, or the region is dropped on import |
+| `color` | string | `"#8b5cf6"` | `#rgb` / `#rrggbb`. The **one** colour of the shape: body and border are both drawn in it |
+| `fillOpacity` | number | `0.14` | Strength of the body, 0..1 (clamped): how much of `color` it shows |
+| `strokeOpacity` | number | `0.7` | Strength of the border, 0..1 (clamped) |
+| `strokeWidth` | number | `2` | Border width in diagram px, 0..20 (0 = no border) |
+
+A region is drawn **see-through** while the diagram's grid is shown or while the region layer is being worked on, and
+**solid** (its colour mixed into the background) otherwise — which is also how the SVG export draws it.
+
+Corners are snapped to the 40px placement grid on import, and corners that land on the same square as their neighbour (or on
+the first corner, i.e. a shape that was closed by hand) are dropped — which is why a hand-closed quadrilateral arrives with 4 corners, not 5.
+
 ### 3.6 No `settings`
 
 A design file carries **no diagram settings**. Line style, colours, label direction, the view toggles and the
@@ -216,7 +242,7 @@ on the same installation. A `settings` block in a file from an older version is 
 
 These are the invariants the tool relies on (checked by `validateDesignData` in `src/lib/jsonValidate.ts`).
 
-- **Ids are unique** across tables, column groups, columns, table groups, relationships, indexes, dummy rows, scenarios and scenario groups (use one namespace — don't reuse an id for anything).
+- **Ids are unique** across tables, column groups, columns, table groups, regions, relationships, indexes, dummy rows, scenarios and scenario groups (use one namespace — don't reuse an id for anything).
 - **Every relationship resolves:** `fromTableId` is a table, `fromColumnId` is a column *of that table* (in the table's `items` or, at any depth, a group's `items`); likewise for `toTableId` / `toColumnId`. Otherwise the relationship is silently ignored.
 - **Table names are unique; column names are unique within their table; table-group names are unique** (case-insensitive). SQL identifiers: letters, digits, underscore, not starting with a digit.
 - **`tables[].groupId` is `null` or the `id` of an existing table group.**
@@ -226,6 +252,7 @@ These are the invariants the tool relies on (checked by `validateDesignData` in 
 - Column groups hold columns only (no nesting). A column lives either at the top level of `items` or inside exactly one group.
 - **Scenario numbers are unique.** A scenario's `groupId` is `null` or the `id` of an existing scenario group.
 - A `(txNo, subTxNo)` pair is used by **at most one dummy row** in the whole design, and every dummy row has both numbers.
+- **A region has at least 3 corners** that do not all fall on one square of the placement grid, and some area (corners all on one line leave only a border).
 
 ---
 
@@ -267,6 +294,7 @@ Each recipe lists *every* place that must change.
 | **Add a dummy row (a step)** | Append to the table's `dummyRows`: new `id`, `txNo` (a new transaction gets the next free number), `subTxNo` (next step of that transaction), `name`, `description`, `action`, and `values` keyed by column id |
 | **Record an update / delete of an existing row** | A dummy row with `action: "update"` (or `"delete"`), `where` naming the row (`id = 100`), and for an update only the changed columns in `values`. Give it a later `txNo` / `subTxNo` than the row that created the record |
 | **Add a scenario** | Append to `scenarios[]`: new `id`, the next unused `number`, `name`, `description`, `transactionNos` (the `txNo`s of its dummy rows), `groupId` (or `null`) |
+| **Add a region** | Append to `regions[]` with `points` (3+ corners, first one *not* repeated), a `label` and a `color`; the body / border translucency defaults are usually right |
 | **Add a scenario group** | Append to `scenarioGroups[]` (`id`, `name` = the title, `description`), then set `groupId` on its scenarios |
 | **Move a scenario to another group** | Change its `groupId` (one group at most; `null` = ungrouped) |
 | **Delete a scenario group** | Remove it from `scenarioGroups[]` and set `groupId` to `null` on its scenarios (they are kept) |

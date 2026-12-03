@@ -19,7 +19,15 @@
   --label-selected-text: #1d4ed8;
   --label-hover-bg: #eff6ff;
   --zebra: #e8edf3;
-  --spotlight: rgba(15, 23, 42, 0.32); /* dims the canvas around the selected table(s) */
+  --dim-rgb: 15, 23, 42;     /* colour of the dimming around the selected table(s); its strength is a setting */
+  /* How much of a table's colour its parts show (mixed into --paper). A tint of a colour over a *dark* surface
+     separates far less than the same tint over white, so the dark theme raises all of these. */
+  --tint-card: 9%;           /* the table body on the canvas */
+  --tint-row: 7%;            /* a column box in the card look */
+  --tint-head: 17%;          /* a column group's header bar */
+  --tint-guide: 40%;         /* the guide line running down a group */
+  --tint-select: 12%;        /* the selected column box (blue, not the table's colour) */
+  --ink: #000;               /* what a colour is darkened with to make an icon read on the tint */
 }
 
 /*
@@ -45,7 +53,13 @@ html.dark {
   --label-selected-text: #bfdbfe;
   --label-hover-bg: #142544;
   --zebra: #1a2332;
-  --spotlight: rgba(0, 0, 0, 0.55);
+  --dim-rgb: 0, 0, 0;
+  --tint-card: 16%;
+  --tint-row: 14%;
+  --tint-head: 28%;
+  --tint-guide: 55%;
+  --tint-select: 24%;
+  --ink: #fff;
 
   --color-white: #151d2c;
   --color-black: #000;
@@ -93,12 +107,17 @@ html.dark {
   --color-violet-200: #3b2d66;
   --color-violet-300: #6d5bb0;
   --color-violet-700: #c4b5fd;
+  --color-violet-800: #ddd6fe;
   --color-violet-900: #ede9fe;
   --color-violet-950: #f5f3ff;
 
+  --color-indigo-50: #171d3a;
   --color-indigo-100: #232a52;
   --color-indigo-200: #2f3870;
   --color-indigo-700: #a5b4fc;
+
+  --color-green-100: #10331f;
+  --color-green-700: #86efac;
 
   --color-yellow-300: #a16207;
 }
@@ -108,6 +127,14 @@ html.dark .text-blue-600, html.dark .text-blue-700, html.dark .hover\:text-blue-
 html.dark .text-red-600 { color: #f87171; }
 html.dark .text-amber-600 { color: #fbbf24; }
 html.dark .text-emerald-600 { color: #34d399; }
+html.dark .text-sky-600, html.dark .text-sky-700 { color: #7dd3fc; }
+html.dark .text-orange-600 { color: #fb923c; }
+html.dark .text-rose-700 { color: #fda4af; }
+html.dark .text-violet-500 { color: #a78bfa; }
+/* Hover feedback is a *darkening* in the light theme; on a dark surface it has to lighten instead. */
+html.dark .hover\:brightness-95:hover { filter: brightness(1.14); }
+html.dark .group\/row:hover .group-hover\/row\:brightness-\[0\.97\] { filter: brightness(1.18); }
+html.dark .hover\:bg-black\/10:hover { background-color: rgb(255 255 255 / 0.1); }
 /* Solid buttons keep white text even though `white` is a dark surface colour in this theme. */
 html.dark .text-white { color: #fff; }
 html.dark .text-white\/50 { color: rgb(255 255 255 / 0.5); }

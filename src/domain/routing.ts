@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, GRID, snap } from "./factory";
+import { ceilPos, floorPos, snapPos } from "./grid";
 import { tableLayout, type TableLayout } from "./layout";
 import { searchedLayout } from "./search";
 import { findColumn } from "./model";
@@ -12,6 +13,12 @@ export interface Route {
   toSide: Side;
   /** Axis-aligned middle segment, used as the drag handle that adjusts `bend`. */
   mid: { a: Point; b: Point };
+  /**
+   * Where the dot that adjusts `bend` sits: on the middle run, on the placement grid (the squares drawn on the canvas),
+   * so it lands on a grid crossing like everything else the user places. null when the line is straight and there is
+   * no run to adjust.
+   */
+  handle: Point | null;
   labelAt: Point;
   /** Unit vector the label is read along (the pointed end of the label faces this way). */
   labelDir: Point;
@@ -186,6 +193,17 @@ export function pickLabelSpot(points: Point[], label: string, tables: { x: numbe
   return preferred;
 }
 
+/**
+ * `v` moved onto the placement grid without leaving `lo`..`hi`: the nearest grid line inside that range, or — when the
+ * range is too narrow to hold one — the plain clamp (staying on the line matters more than sitting on the grid).
+ */
+function onGrid(v: number, lo: number, hi: number): number {
+  const clamped = Math.min(Math.max(v, lo), hi);
+  if (hi < lo) return clamped;
+  const inside = [snapPos(v), ceilPos(lo), floorPos(hi)].filter((c) => c >= lo && c <= hi);
+  return inside.length ? inside.reduce((best, c) => (Math.abs(c - v) < Math.abs(best - v) ? c : best)) : clamped;
+}
+
 /** Where every table sits and how big it is, for the given (application-wide) settings. */
 export function tableBoxes(data: DesignData, search = "", settings: DesignSettings = DEFAULT_SETTINGS): Map<string, Box> {
   const out = new Map<string, Box>();
@@ -239,22 +257,23 @@ export function routeRelationship(
   if (A.x + A.w + 2 * GRID <= B.x) {
     fromSide = "right"; toSide = "left";
     ax = A.x + A.w; bx = B.x;
-    xm = Math.min(Math.max(snap((ax + bx) / 2) + bend, ax + GRID), bx - GRID);
+    xm = onGrid(snap((ax + bx) / 2) + bend, ax + GRID, bx - GRID);
   } else if (B.x + B.w + 2 * GRID <= A.x) {
     fromSide = "left"; toSide = "right";
     ax = A.x; bx = B.x + B.w;
-    xm = Math.min(Math.max(snap((ax + bx) / 2) + bend, bx + GRID), ax - GRID);
+    xm = onGrid(snap((ax + bx) / 2) + bend, bx + GRID, ax - GRID);
   } else {
     // Horizontally overlapping tables (or self reference): loop out around the right edge, or the left one
     // when the user flipped it (`loopSide`). A positive bend always moves the run to the right.
     if (rel.loopSide === "left") {
       fromSide = "left"; toSide = "left";
       ax = A.x; bx = B.x;
-      xm = Math.min(ax, bx) - Math.max(stub - bend, GRID);
+      // Outside the tables, on the grid: the nearest grid line that still keeps the run clear of them.
+      xm = Math.min(snapPos(Math.min(ax, bx) - Math.max(stub - bend, GRID)), floorPos(Math.min(ax, bx) - GRID));
     } else {
       fromSide = "right"; toSide = "right";
       ax = A.x + A.w; bx = B.x + B.w;
-      xm = Math.max(ax, bx) + Math.max(stub + bend, GRID);
+      xm = Math.max(snapPos(Math.max(ax, bx) + Math.max(stub + bend, GRID)), ceilPos(Math.max(ax, bx) + GRID));
     }
   }
 
@@ -270,11 +289,14 @@ export function routeRelationship(
     // Straight horizontal line; handle sits in the middle of it.
     const mx = snap((ax + bx) / 2);
     const labelAt = rel.labelPos ? placementPoint(points, rel.labelPos) : pickLabelSpot(points, rel.label, tables, { x: mx, y: ay });
-    return { points, fromSide, toSide, mid: { a: { x: mx, y: ay }, b: { x: mx, y: ay } }, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? settings.labelDirection) };
+    return { points, fromSide, toSide, mid: { a: { x: mx, y: ay }, b: { x: mx, y: ay } }, handle: null, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? settings.labelDirection) };
   }
   // A label the user placed by hand stays exactly where they put it (on the line); otherwise it is automatic.
   const labelAt = rel.labelPos ? placementPoint(points, rel.labelPos) : pickLabelSpot(points, rel.label, tables, { x: xm, y: snap((ay + by) / 2) });
-  return { points, fromSide, toSide, mid, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? settings.labelDirection) };
+  // A quarter of the way down the run (so the dot never sits on the label's default, middle spot), on the grid.
+  const runLo = Math.min(ay, by), runHi = Math.max(ay, by);
+  const handle = { x: xm, y: onGrid(runLo + (runHi - runLo) * 0.25, runLo, runHi) };
+  return { points, fromSide, toSide, mid, handle, labelAt, labelDir: labelReadDirection(points, labelAt, rel.labelDirection ?? settings.labelDirection) };
 }
 
 /**

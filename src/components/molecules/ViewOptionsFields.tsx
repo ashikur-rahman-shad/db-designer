@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { LOGICAL_PROPS, type LabelDirection } from "@/domain/types";
-import { MAX_GROUP_INDENT, MAX_UNDO_LIMIT, MIN_GROUP_INDENT, type ViewOptions } from "@/domain/viewOptions";
+import { MAX_DIM_STRENGTH, MAX_GROUP_INDENT, MAX_UNDO_LIMIT, MIN_GROUP_INDENT, type ViewOptions } from "@/domain/viewOptions";
 import { Checkbox } from "../atoms/Checkbox";
 import { SelectInput } from "../atoms/SelectInput";
 import { TextInput } from "../atoms/TextInput";
@@ -43,6 +43,19 @@ export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onC
         />
         <p className="mt-1 text-xs text-slate-500">How far the columns and sub-groups inside a column group are moved to the right.</p>
       </Field>
+      <Field label={`Dimming strength: ${Math.round(value.dimStrength * 100)}%`}>
+        <input
+          type="range" min={0} max={MAX_DIM_STRENGTH} step={0.02} value={value.dimStrength} aria-label="Dimming strength"
+          disabled={!value.dimOnSelect}
+          onChange={(e) => onChange({ dimStrength: Number(e.target.value) })}
+          className="w-full accent-blue-600 disabled:opacity-40"
+        />
+        <p className="mt-1 text-xs text-slate-500">
+          How much the rest of the canvas is pushed back around what you select. It stops at {Math.round(MAX_DIM_STRENGTH * 100)}%,
+          so the diagram underneath stays readable. A step clicked in the Scenarios panel always dims the rest, whether or
+          not the box above is ticked.
+        </p>
+      </Field>
       <Field label="Line color">
         <input type="color" value={value.lineColor} onChange={(e) => onChange({ lineColor: e.target.value })} className="h-8 w-14 cursor-pointer rounded border border-slate-300" />
       </Field>
@@ -69,6 +82,11 @@ export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onC
       <div className="space-y-2">
         <Checkbox label="Hide groups (show columns without groups)" checked={value.hideGroups} onChange={(e) => onChange({ hideGroups: e.target.checked })} />
         <Checkbox label="Show grid" checked={value.showGrid} onChange={(e) => onChange({ showGrid: e.target.checked })} />
+        <Checkbox
+          label="Dim the rest of the canvas when you select something on the diagram"
+          checked={value.dimOnSelect}
+          onChange={(e) => onChange({ dimOnSelect: e.target.checked })}
+        />
         <Checkbox label="Show cardinality markers (crow’s foot)" checked={value.showMarkers} onChange={(e) => onChange({ showMarkers: e.target.checked })} />
         <Checkbox label="Show column attributes (not null, unique, enum…)" checked={value.showAttributes} onChange={(e) => onChange({ showAttributes: e.target.checked })} />
         <Checkbox label="Show descriptions" checked={value.showDescriptions} onChange={(e) => onChange({ showDescriptions: e.target.checked })} />
@@ -96,7 +114,7 @@ export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onC
           ))}
         </div>
       </div>
-      <p className="text-xs text-slate-400">Tables and lines always snap to a 10px grid; lines are always orthogonal.</p>
+      <p className="text-xs text-slate-400">Tables and regions snap to the 40px grid squares shown on the canvas; lines are always orthogonal.</p>
     </div>
   );
 }

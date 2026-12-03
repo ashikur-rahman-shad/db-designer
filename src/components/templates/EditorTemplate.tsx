@@ -102,6 +102,8 @@ export function EditorTemplate({
     const onSelectAll = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "a") return;
       if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]") || document.querySelector("[role=dialog]")) return;
+      // Select-all belongs to the tables layer; on the region layer there is nothing for it to select.
+      if (useEditor.getState().activeLayer !== "tables") return;
       e.preventDefault();
       useEditor.getState().selectAllTables();
     };

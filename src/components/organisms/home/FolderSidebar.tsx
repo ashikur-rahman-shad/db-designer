@@ -82,7 +82,7 @@ function FolderItem({
   const open = !collapsed.has(folder.id);
   const drop = useDropTarget(folder.id, "side");
   const isCurrent = current === folder.id;
-  // Double-click shows the folder in the main area (and unfolds it); a click only selects.
+  // A click shows the folder in the main area (and unfolds it); Ctrl/⌘+click and Shift+click select instead.
   const sel = useSelectable({ kind: "folder", id: folder.id }, "side", () => { actions.openFolder(folder.id); if (!open) actions.toggle(folder.id); });
   const hasChildren = node.folders.length > 0 || node.designs.length > 0;
   return (

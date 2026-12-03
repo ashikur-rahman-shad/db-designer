@@ -1,13 +1,14 @@
 "use client";
 import { useRef } from "react";
-import { snap } from "@/domain/factory";
+import { snapPos } from "@/domain/factory";
 import { normalizeQuery, searchedLayout, tableMatches } from "@/domain/search";
+import { focusDimStrength } from "@/domain/viewOptions";
 import type { TableModel } from "@/domain/types";
 import { useEditor, useReadOnly, useScenarioFocus, useScenarioTables } from "@/store/editorStore";
 import { TableCard } from "./TableCard";
 
-/** Backdrop colour around a table focused from the Scenarios panel. */
-const SPOTLIGHT = "rgba(15, 23, 42, 0.35)";
+/** Backdrop around a table focused from the Scenarios panel (see `focusDimStrength` for how dark it gets). */
+const dimColor = (strength: number) => `rgba(var(--dim-rgb), ${strength})`;
 
 /**
  * Click-to-deselect: clicking what is already selected (a table, or a column / group in it) deselects it — after a short
@@ -31,7 +32,7 @@ export function TableNode({ table }: { table: TableModel }) {
   const zoom = useEditor((s) => s.view.zoom);
   // Read-only (View / Simulate / an old version): the table can be selected and opened, not moved or resized.
   const readOnly = useReadOnly();
-  const { select, toggleTableSelection, moveTables, updateTable, updateGroup, openDetail } = useEditor.getState();
+  const { select, toggleTableSelection, moveTables, updateTable, updateGroup, openDetail, openCanvasMenu } = useEditor.getState();
   // Dragging a header moves every selected table together (starts = their positions when the drag began).
   const drag = useRef<{ px: number; py: number; moved: boolean; collapseTo: string | null; starts: { id: string; x: number; y: number }[] } | null>(null);
   const resize = useRef<{ px: number; w: number; x: number } | null>(null);
@@ -45,7 +46,9 @@ export function TableNode({ table }: { table: TableModel }) {
   // A selected scenario highlights the tables its transactions write to and dims the others.
   const scenarioTables = useScenarioTables();
   const inScenario = !!scenarioTables?.has(table.id);
-  // A step clicked in the Scenarios panel: its table gets a second, amber outline on top.
+  // A step clicked in the Scenarios panel: its table gets a second, amber outline on top, and the rest of the canvas
+  // is always pushed back behind it — that gesture means "show me this one", so it dims whatever the setting says
+  // (which governs selecting on the diagram). Clicking elsewhere drops the scenario selection and with it the focus.
   const stepFocused = useScenarioFocus()?.tableId === table.id;
   const dimmed = (!!q && !tableMatches(table, q)) || (!!scenarioTables && !inScenario);
 
@@ -71,13 +74,27 @@ export function TableNode({ table }: { table: TableModel }) {
         }
       }}
       onDoubleClick={() => { cancelDeselect(); openDetail(table.id); }}
+      // Right-click: the press has already selected what is under the pointer (a column, a group, or the table), so
+      // the menu is simply about that. The native menu never shows.
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelDeselect();
+        const sel = useEditor.getState().selection;
+        const part = (sel?.type === "column" || sel?.type === "group") && sel.tableId === table.id;
+        if (!part) select({ type: "table", id: table.id });
+        openCanvasMenu({
+          at: { x: e.clientX, y: e.clientY },
+          target: part ? { type: sel.type, tableId: table.id, id: sel.id } : { type: "table", id: table.id },
+        });
+      }}
       className={`absolute overflow-hidden rounded-md shadow-md ${tableSelected ? "" : partId ? "ring-2 ring-blue-300" : inScenario ? "ring-4 ring-emerald-500" : "ring-1 ring-slate-300"} ${stepFocused ? "outline outline-4 outline-offset-4 outline-amber-400" : ""}`}
       style={{ left: table.x, top: table.y, width: layout.width, height: layout.height, opacity: dimmed ? 0.25 : 1,
         // Selected: a thick border in the table's own colour with a soft glow of the same colour around it.
         // Spotlight: a huge spread shadow darkens the rest of the canvas behind the focused table, plus a lift shadow.
         boxShadow: [
           tableSelected && selectedGlow(table.color),
-          stepFocused && `0 0 0 50000px ${SPOTLIGHT}, 0 24px 48px -12px rgba(15, 23, 42, 0.6)`,
+          stepFocused && `0 0 0 50000px ${dimColor(focusDimStrength(settings))}, 0 24px 48px -12px rgba(15, 23, 42, 0.6)`,
         ].filter(Boolean).join(", ") || undefined,
         zIndex: tableSelected || partId ? 10 : stepFocused ? 5 : q || scenarioTables ? (dimmed ? 0 : 1) : undefined }}
     >
@@ -96,6 +113,8 @@ export function TableNode({ table }: { table: TableModel }) {
           onPointerDown: (e) => {
             e.stopPropagation();
             if (e.ctrlKey || e.metaKey) { toggleTableSelection(table.id); return; } // no drag on Ctrl+click
+            // Right-click selects the table (the menu follows) but never starts a drag.
+            if (e.button !== 0) { select({ type: "table", id: table.id }); return; }
             const st = useEditor.getState();
             const multi = st.selection?.type === "tables" && st.selection.ids.includes(table.id) ? st.selection.ids : null;
             if (!multi) select({ type: "table", id: table.id }); // pressing a table of a multi-selection keeps it, so all can be dragged
@@ -140,9 +159,9 @@ export function TableNode({ table }: { table: TableModel }) {
             if (!r) return;
             const dx = (e.clientX - r.px) / zoom;
             if (side === "right") {
-              updateTable(table.id, { autoWidth: false, width: Math.max(160, snap(r.w + dx)) });
+              updateTable(table.id, { autoWidth: false, width: Math.max(160, snapPos(r.w + dx)) });
             } else {
-              const width = Math.max(160, snap(r.w - dx));
+              const width = Math.max(160, snapPos(r.w - dx));
               updateTable(table.id, { autoWidth: false, width, x: r.x + r.w - width });
             }
           }}

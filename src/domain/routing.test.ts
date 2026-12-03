@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, newColumn, newRelationship, newTable } from "./factory";
+import { PLACE_GRID } from "./grid";
 import { labelReadDirection, labelShape, labelSize, loopDrag, roundedPath, routeRelationship, tableBoxes } from "./routing";
 import type { DesignData } from "./types";
 
@@ -9,7 +10,7 @@ function setup(ax: number, ay: number, bx: number, by: number, bend = 0) {
   const parent = newTable({ x: bx, y: by, items: [pk] });
   const child = newTable({ x: ax, y: ay, items: [newColumn({ name: "id" }), fk] });
   const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id, bend });
-  const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], scenarios: [], scenarioGroups: [] };
+  const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioGroups: [] };
   return { data, rel };
 }
 
@@ -31,6 +32,43 @@ describe("routeRelationship", () => {
       const a = route.points[i - 1], b = route.points[i];
       expect(a.x === b.x || a.y === b.y).toBe(true);
     }
+  });
+
+  it.each(cases)("%s: the run and its adjusting dot land on the placement grid", (_n, [ax, ay, bx, by, bend]) => {
+    const { data, rel } = setup(ax, ay, bx, by, bend ?? 0);
+    const route = routeRelationship(rel, data)!;
+    // The middle run is where the dot sits, so both have to be on a grid line.
+    expect(route.mid.a.x % PLACE_GRID).toBe(0);
+    if (route.handle) {
+      expect(route.handle.x % PLACE_GRID).toBe(0);
+      expect(route.handle.y % PLACE_GRID).toBe(0);
+      // ... and the dot stays on the run it adjusts.
+      expect(route.handle.x).toBe(route.mid.a.x);
+      expect(route.handle.y).toBeGreaterThanOrEqual(Math.min(route.mid.a.y, route.mid.b.y));
+      expect(route.handle.y).toBeLessThanOrEqual(Math.max(route.mid.a.y, route.mid.b.y));
+    }
+  });
+
+  it("a straight line has no dot: there is no run to adjust", () => {
+    // Both anchors at the same height: the FK is the child's first row and the PK the parent's, at the same y.
+    const pk = newColumn({ name: "id", primaryKey: true });
+    const fk = newColumn({ name: "a_id" });
+    const parent = newTable({ x: 400, y: 0, items: [pk] });
+    const child = newTable({ x: 0, y: 0, items: [fk] });
+    const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id });
+    const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioGroups: [] };
+    const route = routeRelationship(rel, data)!;
+    expect(route.mid.a.y).toBe(route.mid.b.y);
+    expect(route.handle).toBeNull();
+  });
+
+  it("a run too short to hold a grid line keeps the dot on the line rather than on the grid", () => {
+    // Anchors only a few pixels apart vertically: there may be no grid line inside the run at all.
+    const { data, rel } = setup(0, 0, 400, 10);
+    const route = routeRelationship(rel, data)!;
+    if (!route.handle) return;
+    expect(route.handle.y).toBeGreaterThanOrEqual(Math.min(route.mid.a.y, route.mid.b.y));
+    expect(route.handle.y).toBeLessThanOrEqual(Math.max(route.mid.a.y, route.mid.b.y));
   });
 
   it("rounds corners with arcs only", () => {
@@ -206,8 +244,9 @@ describe("label position on the line", () => {
     expect(far.loopSide).toBe("right");
     const flipped = loopDrag(rel, boxes, -50)!;
     expect(flipped.loopSide).toBe("left");
+    // The run follows the cursor onto the placement grid (the squares drawn on the canvas), not to the exact pixel.
     const route = routeRelationship({ ...rel, ...flipped }, data)!;
-    expect(route.mid.a.x).toBe(-50);
+    expect(route.mid.a.x).toBe(-40);
     const back = routeRelationship({ ...rel, ...far }, data)!;
     expect(back.mid.a.x).toBe(1000);
   });

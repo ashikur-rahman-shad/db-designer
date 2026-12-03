@@ -30,7 +30,7 @@ beforeEach(() => {
   resetAutosaveForTests();
   useEditor.getState().load({
     id: "d1", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "",
-    data: { tableGroups: [], tables: [newTable({ name: "start", items: [newColumn({ name: "id" })] })], relationships: [], scenarios: [], scenarioGroups: [] },
+    data: { tableGroups: [], tables: [newTable({ name: "start", items: [newColumn({ name: "id" })] })], relationships: [], regions: [], scenarios: [], scenarioGroups: [] },
   }, undefined, null);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -144,7 +144,7 @@ describe("autosave", () => {
     await vi.advanceTimersByTimeAsync(300);
     useEditor.getState().load({
       id: "d2", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "",
-      data: { tableGroups: [], tables: [newTable({ name: "other" })], relationships: [], scenarios: [], scenarioGroups: [] },
+      data: { tableGroups: [], tables: [newTable({ name: "other" })], relationships: [], regions: [], scenarios: [], scenarioGroups: [] },
     }, undefined, null);
     expect(hasUnsavedChanges()).toBe(false);
     calls[0].resolve(); await flush();

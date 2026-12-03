@@ -1,4 +1,5 @@
 import { allColumns, allGroups, findColumn, isUniqueColumn } from "@/domain/model";
+import { MIN_REGION_POINTS, polygonArea } from "@/domain/region";
 import type { DesignData } from "@/domain/types";
 
 /**
@@ -69,6 +70,12 @@ export function validateDesignData(data: DesignData): string[] {
     if (!tc.primaryKey && !isUniqueColumn(to, tc)) warn(`relationship ${r.id}: ${to.name}.${tc.name} is referenced but is neither primaryKey nor unique`);
     if (fkColumns.has(r.fromColumnId)) warn(`column ${from.name}.${fc.name} is the foreign key of more than one relationship`);
     fkColumns.add(r.fromColumnId);
+  }
+  for (const r of data.regions ?? []) {
+    unique(r.id, `region "${r.label || "untitled"}"`);
+    if (r.points.length < MIN_REGION_POINTS) err(`region ${r.id} has ${r.points.length} corner(s); fewer than ${MIN_REGION_POINTS} cannot be drawn, so it is dropped on import`);
+    if (r.points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) err(`region ${r.id} has a corner that is not a pair of numbers, so it is dropped on import`);
+    if (polygonArea(r.points) === 0 && r.points.length >= MIN_REGION_POINTS) warn(`region ${r.id} has no area (its corners are on one line), so nothing is visible but its border`);
   }
   const scenarioNos = new Set<number>();
   const scenarioGroupIds = new Set<string>();

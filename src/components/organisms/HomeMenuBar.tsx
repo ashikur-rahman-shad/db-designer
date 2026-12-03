@@ -4,6 +4,7 @@ import type { HomeLayout } from "@/lib/homePrefs";
 import { useTheme } from "@/lib/theme";
 import { themeMenu } from "@/lib/themeMenu";
 import { MenuDropdown } from "../molecules/MenuDropdown";
+import { ThemeToggle } from "../molecules/ThemeToggle";
 import { UiIcon } from "./home/icons";
 
 /** Top menu of the home page: only the parts that apply without an open design. */
@@ -58,6 +59,7 @@ export function HomeMenuBar({
           { type: "separator" },
           { label: "Hide groups (show columns without groups)", checked: viewOptions.hideGroups, onClick: () => onChange({ hideGroups: !viewOptions.hideGroups }) },
           { label: "Show grid", checked: viewOptions.showGrid, onClick: () => onChange({ showGrid: !viewOptions.showGrid }) },
+          { label: "Dim the rest when you select something on the diagram", checked: viewOptions.dimOnSelect, onClick: () => onChange({ dimOnSelect: !viewOptions.dimOnSelect }) },
           { label: "Show column attributes", checked: viewOptions.showAttributes, onClick: () => onChange({ showAttributes: !viewOptions.showAttributes }) },
           { label: "Show descriptions", checked: viewOptions.showDescriptions, onClick: () => onChange({ showDescriptions: !viewOptions.showDescriptions }) },
           { label: "Show line annotations", checked: viewOptions.showLabels, onClick: () => onChange({ showLabels: !viewOptions.showLabels }) },
@@ -65,6 +67,7 @@ export function HomeMenuBar({
         ]}
       />
       <MenuDropdown label="Settings" entries={[{ label: "Diagram settings…", onClick: onSettings }, themeMenu(theme, setTheme)]} />
+      <ThemeToggle className="hidden md:flex" />
     </header>
   );
 }

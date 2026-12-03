@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { allColumns, duplicateTxRowIds, parseWhere, relationshipFor, findColumn } from "@/domain/model";
 import { DUMMY_ACTIONS, type DummyAction, type DummyRow, type TableModel } from "@/domain/types";
 import { useEditor, useReadOnly } from "@/store/editorStore";
+import { ColumnName } from "../atoms/ColumnName";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { DATA_TH, META_LAST, META_TD, META_TH } from "./dummyStyles";
@@ -114,7 +115,7 @@ export function DummyDataGrid({ table }: { table: TableModel }) {
                     <div className="mono font-semibold text-slate-800">
                       {c.primaryKey && <span className="mr-1 text-amber-600" title="Primary key">PK</span>}
                       {suggestions.has(c.id) && <span className="mr-1 text-blue-600" title="Foreign key">FK</span>}
-                      {c.name}
+                      <ColumnName name={c.name} />
                     </div>
                     <div className="mono font-normal text-slate-400">{c.dataType}{c.notNull ? " · not null" : ""}</div>
                   </th>

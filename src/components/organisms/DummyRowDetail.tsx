@@ -2,8 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { allColumns, dummyRowBefore, findColumn, relationshipFor } from "@/domain/model";
 import type { Column } from "@/domain/types";
+import { nameLabel, useFriendlyNames } from "@/lib/friendlyNames";
 import { useEditor } from "@/store/editorStore";
 import { ActionBadge } from "../atoms/ActionBadge";
+import { ColumnName } from "../atoms/ColumnName";
 import { IconButton } from "../atoms/IconButton";
 import { stepLabel } from "./ScenarioBlockTable";
 
@@ -27,9 +29,10 @@ function usePreviewWidth() {
 
 const NULL = <span className="italic text-slate-300">NULL</span>;
 
-/** Hover text of a column name: its description, then its allowed values, if any. */
-const columnTip = (c: Column) =>
-  [c.description.trim() || "No description.", c.enumValues.trim() && `Allowed values: ${c.enumValues.trim()}`].filter(Boolean).join("\n\n");
+/** Hover text of a column name: the real name when it is shown differently, its description, then its allowed values. */
+const columnTip = (c: Column, shown: string) =>
+  [shown !== c.name && c.name, c.description.trim() || "No description.", c.enumValues.trim() && `Allowed values: ${c.enumValues.trim()}`]
+    .filter(Boolean).join("\n\n");
 
 /**
  * One dummy row as column → value pairs, in a resizable panel beside the Scenarios panel (it pushes the canvas aside)
@@ -42,6 +45,9 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
   const table = data.tables.find((t) => t.id === tableId);
   const row = table?.dummyRows.find((r) => r.id === rowId);
   const [showNulls, setShowNulls] = useState(false);
+  // Column names with spaces instead of underscores: the same preference the simulation's rows use.
+  const [friendly, setFriendly] = useFriendlyNames();
+  const label = nameLabel(friendly);
   const [changesOnly, setChangesOnly] = useState(false);
   const [width, setWidth, saveWidth] = usePreviewWidth();
   const drag = useRef<{ x: number; w: number } | null>(null);
@@ -115,9 +121,13 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-1.5 text-xs text-slate-600">
-        <label className={`flex items-center gap-1.5 ${isUpdate && changesOnly ? "opacity-40" : ""}`}>
+        <label className={`flex cursor-pointer items-center gap-1.5 ${isUpdate && changesOnly ? "opacity-40" : ""}`}>
           <input type="checkbox" checked={showNulls} disabled={isUpdate && changesOnly} onChange={(e) => setShowNulls(e.target.checked)} />
           Show NULL values
+        </label>
+        <label className="flex cursor-pointer items-center gap-1.5" title="Show column names with spaces instead of underscores and hyphens (customer_type → customer type). The real name stays in the tooltip.">
+          <input type="checkbox" checked={friendly} onChange={(e) => setFriendly(e.target.checked)} />
+          Friendly names
         </label>
         {isUpdate && (
           <button
@@ -160,11 +170,11 @@ export function DummyRowDetail({ tableId, rowId, onClose }: { tableId: string; r
                 const v = (x: Record<string, string> | null) => (x?.[c.id] === undefined ? NULL : <span className="break-all">{x[c.id]}</span>);
                 return (
                   <tr key={c.id} className={`border-t border-slate-100 align-top ${ch ? "bg-amber-50" : ""}`}>
-                    <th scope="row" className="w-2/5 cursor-help py-1 pr-2 font-normal" title={columnTip(c)}>
-                      <div className="mono break-all font-semibold text-slate-800">
+                    <th scope="row" className="w-2/5 cursor-help py-1 pr-2 font-normal" title={columnTip(c, label(c.name))}>
+                      <div className="mono font-semibold text-slate-800">
                         {c.primaryKey && <span className="mr-1 text-amber-600" title="Primary key">PK</span>}
                         {fk && <span className="mr-1 text-blue-600" title={fk}>FK</span>}
-                        <span className={c.description.trim() ? "underline decoration-slate-300 decoration-dotted underline-offset-2" : ""}>{c.name}</span>
+                        <ColumnName name={label(c.name)} />
                         {ck && <span className="ml-1 rounded bg-slate-200 px-1 align-[1px] text-[9px] font-bold text-slate-600" title={ck}>CK</span>}
                       </div>
                       <div className="mono text-[10px] text-slate-400">{c.dataType}</div>

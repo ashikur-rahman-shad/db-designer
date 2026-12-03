@@ -1,20 +1,11 @@
 "use client";
-import { Fragment, type ReactNode } from "react";
 import type { Cell } from "@/lib/simulationTypes";
+import { ColumnName } from "../atoms/ColumnName";
 
-/**
- * A name with line-break opportunities after `_ - . / :` and between camelCase parts, so `customer_account_number`
- * wraps as `customer_ / account_ / number` instead of mid-word.
- */
-export function smartBreak(name: string): ReactNode {
-  const parts = name.split(/(?<=[_\-./:])|(?<=[a-z0-9])(?=[A-Z])/);
-  return parts.length < 2 ? name : parts.map((p, i) => <Fragment key={i}>{i > 0 && <wbr />}{p}</Fragment>);
-}
+/** Re-exported for the grids and their callers; it lives in `lib/friendlyNames` with the shared preference. */
+export { friendlyName } from "@/lib/friendlyNames";
 
 /** A cell whose text wraps onto several lines (kept line breaks; very long words break anywhere). */
-/** A column name for people: `customer_type` / `sub-sector` -> `customer type` / `sub sector`. */
-export const friendlyName = (name: string) => name.replace(/[_-]+/g, " ").trim() || name;
-
 export function WrapCell({ v }: { v: Cell }) {
   if (v === null) return <span className="italic text-slate-300">NULL</span>;
   return <span className="block whitespace-pre-wrap [overflow-wrap:anywhere]">{String(v)}</span>;
@@ -34,7 +25,7 @@ export function ResultGrid({ columns, rows, firstRowNo = 1, label = (c) => c }: 
       <thead className="sticky top-0 z-10">
         <tr>
           <th className="border-b border-r border-slate-200 bg-slate-100 px-1.5 py-1 text-right font-normal text-slate-400">#</th>
-          {columns.map((c, i) => <th key={i} title={label(c) !== c ? c : undefined} className="border-b border-r border-slate-200 bg-slate-100 px-1.5 py-1 font-semibold text-slate-700 last:border-r-0">{label(c)}</th>)}
+          {columns.map((c, i) => <th key={i} title={label(c) !== c ? c : undefined} className="border-b border-r border-slate-200 bg-slate-100 px-1.5 py-1 font-semibold text-slate-700 last:border-r-0"><ColumnName name={label(c)} /></th>)}
         </tr>
       </thead>
       <tbody>
@@ -68,7 +59,7 @@ export function TransposedGrid({ columns, rows, firstRowNo = 1, label = (c) => c
             {/* Long names wrap at their separators; values wrap too (each value column stays readable, not too wide).
                 The names get their own, darker shade (opaque: the values scroll underneath this sticky column). */}
             <th scope="row" className="sticky left-0 border-b border-r border-slate-300 bg-slate-100 px-1.5 py-1 align-top font-semibold text-slate-700 group-even:bg-[var(--zebra)] group-hover:bg-blue-100">
-              <div className="max-w-36" title={label(c) !== c ? c : undefined}>{smartBreak(label(c))}</div>
+              <ColumnName name={label(c)} className="block max-w-36" />
             </th>
             {rows.map((r, i) => <td key={i} className="border-b border-r border-slate-100 px-1.5 py-1 align-top last:border-r-0"><div className="min-w-12 max-w-56"><WrapCell v={r[j]} /></div></td>)}
           </tr>

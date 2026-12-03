@@ -22,6 +22,23 @@ function apply(t: Theme) {
   el.style.colorScheme = dark ? "dark" : "light";
 }
 
+/**
+ * Whether the dark theme is on *right now* — "system" resolved, and following every way it can change (the menu,
+ * another tab, the OS), because `apply()` always ends in the `dark` class on <html>. It starts `false` and corrects
+ * itself after mount, so the server-rendered markup and the first client render agree.
+ */
+export function useResolvedDark(): boolean {
+  const [dark, setDark] = useState(false);
+  useEffect(() => {
+    const read = () => setDark(document.documentElement.classList.contains("dark"));
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => mo.disconnect();
+  }, []);
+  return dark;
+}
+
 /** Current theme and a setter. Changing it applies at once, saves the cookie, and tells other open tabs. */
 export function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, setThemeState] = useState<Theme>(DEFAULT_THEME);

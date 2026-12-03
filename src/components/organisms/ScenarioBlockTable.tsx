@@ -2,6 +2,7 @@
 import { allColumns, type ScenarioBlock } from "@/domain/model";
 import type { DummyRow } from "@/domain/types";
 import { ActionBadge } from "../atoms/ActionBadge";
+import { ColumnName } from "../atoms/ColumnName";
 import { DATA_TH, META_LAST, META_TD, META_TH } from "./dummyStyles";
 
 export const stepLabel = (r: DummyRow) => `T${r.txNo}.${r.subTxNo ?? "?"}`;
@@ -22,7 +23,7 @@ const TH_PAD = "!px-1.5 !py-0.5";
  * (`focusRowId` marks the focused one) and double-clickable. An update row shows only the columns it sets.
  */
 export function ScenarioBlockTable({
-  block, dup, focusRowId, onRowClick, onRowDoubleClick, metaOnly = false,
+  block, dup, focusRowId, onRowClick, onRowDoubleClick, metaOnly = false, label = (c) => c,
 }: {
   block: ScenarioBlock;
   /** Rows whose (transaction, sub-transaction) pair is used twice. */
@@ -32,6 +33,8 @@ export function ScenarioBlockTable({
   onRowDoubleClick?: (row: DummyRow) => void;
   /** Show only Tx, Sub, Action and Step (the values are in the row preview). */
   metaOnly?: boolean;
+  /** How a column name is shown ("friendly names"); the real name is the tooltip when it differs. */
+  label?: (name: string) => string;
 }) {
   const cols = metaOnly ? [] : allColumns(block.table);
   return (
@@ -43,10 +46,10 @@ export function ScenarioBlockTable({
           <th className={`${META_TH} ${TH_PAD}`} title="What the row does to the table (update / delete: which row)">Action</th>
           <th className={`${META_TH} ${metaOnly ? "" : META_LAST} ${TH_PAD}`}>Step</th>
           {cols.map((c) => (
-            <th key={c.id} className={`${DATA_TH} last:border-r-0 ${TH_PAD}`} title={c.dataType}>
+            <th key={c.id} className={`${DATA_TH} last:border-r-0 ${TH_PAD}`} title={label(c.name) === c.name ? c.dataType : `${c.name} · ${c.dataType}`}>
               <div className="mono font-semibold text-slate-800">
                 {c.primaryKey && <span className="mr-1 text-amber-600">PK</span>}
-                {c.name}
+                <ColumnName name={label(c.name)} />
               </div>
             </th>
           ))}

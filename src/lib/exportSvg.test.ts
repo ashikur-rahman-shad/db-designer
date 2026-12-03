@@ -9,13 +9,40 @@ function design(): DesignData {
   const parent = newTable({ name: "owner", x: 400, y: 100, items: [pk] });
   const child = newTable({ name: "item", x: 0, y: 0, items: [newColumn({ name: "id", primaryKey: true }), fk] });
   const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id, label: "owns" });
-  return { tableGroups: [], tables: [child, parent], relationships: [rel], scenarios: [], scenarioGroups: [] };
+  return { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioGroups: [] };
 }
 
 describe("buildSvg", () => {
   it("returns null for an empty design", () => {
     expect(buildSvg({ ...design(), tables: [], relationships: [] })).toBeNull();
   });
+  it("draws regions behind the tables, in the same solid colours the canvas shows", () => {
+    const d = design();
+    d.regions = [{
+      id: "r1", label: "Billing", description: "invoices", color: "#10b981",
+      points: [{ x: -40, y: -40 }, { x: 600, y: -40 }, { x: 600, y: 400 }, { x: -40, y: 400 }],
+      fillOpacity: 0.2, strokeOpacity: 0.8, strokeWidth: 3,
+    }];
+    const svg = buildSvg(d)!;
+    const path = svg.indexOf('d="M -40 -40');
+    expect(path).toBeGreaterThan(-1);
+    // Behind everything: the region's path comes before the first table rectangle.
+    expect(path).toBeLessThan(svg.indexOf("owner_id"));
+    // Plain hex colours: the same paint the canvas uses for a finished region, so the two look identical, and no
+    // importer has to honour an opacity attribute.
+    expect(svg).toContain('fill="#cff1e6"');
+    expect(svg).toContain('stroke="#40c79a"');
+    expect(svg).not.toMatch(/fill-opacity|stroke-opacity|rgba\(/);
+    expect(svg).toContain(">Billing<");
+    expect(svg).toContain(">invoices<");
+  });
+
+  it("a design with only regions still exports", () => {
+    const d = design();
+    const svg = buildSvg({ ...d, tables: [], relationships: [], regions: [{ id: "r1", label: "", description: "", color: "#10b981", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], fillOpacity: 0.2, strokeOpacity: 0.8, strokeWidth: 2 }] });
+    expect(svg).toContain('d="M 0 0 L 10 0 L 10 10 Z"');
+  });
+
   it("is native SVG that importers can read", () => {
     const svg = buildSvg(design())!;
     expect(svg).not.toMatch(/foreignObject|<style|@font-face|data:|xhtml/);

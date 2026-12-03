@@ -13,6 +13,11 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 ## Functional requirements
 
 ### Folders and layout (home page)
+- **A click opens**: clicking a design opens it in the editor, clicking a folder shows it in the main area (in the explorer on
+  the left it also unfolds it). There is no separate *Open* button on a card, a row or a tree line.
+- Selecting is the deliberate gesture: **Ctrl/⌘+click** toggles an item, **Shift+click** takes a range, the **Select** button in
+  the toolbar turns on checkbox mode (where a plain click toggles instead of opening), and **Esc** clears the selection. None of
+  those open anything. The ⋯ menu, a folder's chevron and the checkbox keep their own behaviour.
 - Designs live in **virtual folders**: folders can hold folders (any depth) and designs; anything not in a folder is at the
   top level (*All designs*). Folders exist only in the app database and never create anything on disk.
 - **Explorer panel** (left, VS Code style): the whole tree of folders and designs. Clicking a folder shows it in the main
@@ -57,7 +62,9 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 
 ### Theme
 - **Light**, **Dark** or **System** (follows the OS, live), chosen from *View → Theme* (home page and editor) or *Settings → Theme*
-  (home page). It applies to every page of the app, is remembered per browser (cookie `dbd_theme`, default Light), is set before the
+  (home page). Both top bars also carry a **three-way switch** — day, night, system — as three icons (no labels) once the bar is
+  wide enough (md+), with the current one marked. The *System* icon's tooltip says which side it currently resolves to. The menus
+  keep the same three with their names, so the switch is never the only way to change the theme. It applies to every page of the app, is remembered per browser (cookie `dbd_theme`, default Light), is set before the
   first paint (no flash) and is shared by open tabs. Exports (SVG, PNG, print / PDF, draw.io) always use the light colours.
 
 ### Home page menu and settings
@@ -71,7 +78,7 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 - Stored in SQLite (`data/designs.db`), autosaved from the editor (debounced).
 
 ### Tables
-- Create, rename, delete, drag on the canvas (snaps to a 10px grid), set width.
+- Create, rename, delete, drag on the canvas (snaps to the 40px placement grid), set width.
 - Extra fields: **description**, **color**.
 
 ### Columns
@@ -90,6 +97,9 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   ones. This lets you pull apart labels that overlap. The position is stored as a distance **from the nearer end** of the line (the foreign-key
   table or the referenced table), so a label stays beside that end when tables move or resize. The relationship's Properties show the
   position and a **Reset** button (back to automatic).
+- **The adjusting dot sits on the placement grid.** It lies a quarter of the way down the line's middle run (clear of the label's
+  default spot) and on a grid crossing, like everything else that is placed by hand; dragging it moves the run one grid square at a
+  time. A run too short to hold a grid line keeps the dot on the line instead. A straight line has no dot — there is no run to adjust.
 - **The selected relationship is always on top.** Its label and its **adjusting dot** (drag it to move the line's middle run) are drawn in a
   top layer above every other line, label and table, so they can always be grabbed even when something else covers them. A label that
   overlaps another can be raised by selecting its line.
@@ -98,10 +108,32 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 - Tables are drawn above lines, so a label box is **never hidden under a table**: if a table covers the label's normal spot (the middle
   of the line), the label slides along its line to the nearest spot no table covers, and returns when the table moves away
   (`pickLabelSpot` in `domain/routing.ts`). Like the line ends and crow's feet, it stays visible next to the tables.
-- Optional annotation (label) on the line, `ON DELETE` / `ON UPDATE` actions, and a manual *bend* (drag the handle of the selected line).
+- Optional annotation (label) on the line, `ON DELETE` / `ON UPDATE` actions, and a manual *bend* (drag the dot of the selected line).
+
+### Right-click (canvas and table view)
+- **The browser's own menu never appears** in the app, except in text fields (where it is the only way to paste or fix a
+  spelling with the mouse). Right-click is the app's gesture: where it opens nothing, the press still does what a press does
+  (on the canvas it selects what is under it, exactly like a left click).
+- **On a table / column / column group** (tables layer): a small panel at the pointer with that thing's basics —
+  name, description, colour and *table group* for a table; name, type and description for a column; name and description for a
+  group — plus **Duplicate** and **Delete**. Edits are ordinary edits: they show on the canvas as they are typed and undo as one
+  step. In View / Simulate / an old version the panel still shows the fields, with nothing changeable.
+- **Duplicate** copies: a **table** beside the original (columns, groups and indexes; *not* its relationships or dummy rows —
+  a foreign key and a `(txNo, subTxNo)` pair each belong to one place in the design); a **column** right after the original; a
+  **group** with everything in it, right after the original. Copies are named `<name>_copy` (`_copy_2`, `_copy_3`… when taken),
+  and a copied column is never a second primary key or identity column. A duplicated group's columns are renamed too, so column
+  names stay unique in the table.
+- **On a region** (region layer): label, description, colour and *Delete*.
+- **On empty canvas**: *New table here* — the table lands where the pointer was.
+- **In the table view**: a right-click opens the row for editing in place, the same as a double-click (the header, a column —
+  on the cell that was clicked — or a group).
 
 ### Canvas interactions
-- Drag a table header to move it; drag the table's **right edge** to set a fixed width (snaps to the grid, min 160px).
+- Drag a table header to move it; drag the table's **right edge** to set a fixed width (snaps to the placement grid, min 160px).
+- Two grids, deliberately different: the **placement grid** (40px — the squares drawn on the canvas, with a heavier line every
+  5th) is what everything the user places lands on: a table, a region corner, a fixed table width, and a line's middle run with
+  its adjusting dot. The **layout quantum** (10px) is what table row heights, automatic widths, line clearances and a
+  relationship's stored `bend` are counted in, so making the drawn squares coarser never reshapes a table.
 - **Double-click** a table to open its **table view**. It is not a dialog: it fills the canvas area *under the top header* and the
   **Properties panel stays visible and usable** next to it (opening it selects the table; clicking a column or group in it selects
   that, and edits in the panel show up immediately). Click a group to hide/show its columns; *Collapse groups* / *Unfold groups*
@@ -111,6 +143,45 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   - **Export SQL** opens the Export SQL dialog for just this table: its `CREATE TABLE`, indexes and the foreign keys it holds
     (`ALTER TABLE … FOREIGN KEY`, including to tables that are not exported). The same options apply.
 - A colored table gets a light tint of its color as background.
+
+### Background regions (the polygon layer)
+- The canvas has three layers: the **blank background**, the **region layer** above it, and the **tables** (with their
+  relationship lines) on top. A **Regions** button in the top bar, just left of the Edit / View / Simulate switch and separate
+  from it (it changes what the pointer does, not what may be changed), puts the pointer on the region layer and back. It shows
+  how many regions the design has, and is offered in **Edit mode only** — leaving Edit, starting the simulation or opening an
+  old version puts the pointer back on the tables layer, and nothing can put it on the region layer while the design is
+  read-only. Switching layers clears the selection.
+- While the **region layer** is picked it is drawn **above the tables**, so regions can be outlined over the diagram without the
+  tables getting in the way. On the tables layer, regions sit **behind** everything as a backdrop and cannot be clicked.
+- A region is an **irregular polygon**. There is **no tool to pick**: what the pointer does follows from the gesture.
+  - **Press and drag on empty canvas** drops the first corner (on the nearest grid crossing) and starts outlining. A press that
+    does not move is an ordinary click, which just clears the selection.
+  - While outlining, **each press adds a corner**, and the rubber band shows the edge to the pointer and the edge that would
+    close the shape.
+  - The shape **closes itself**: **Enter**, a **double-click**, or clicking the **first corner** finishes it, and an outline left
+    open is closed from the last corner back to the first. **Esc** throws the outline away (and the pointer picks regions again),
+    **Backspace** takes the last corner back. An outline that never reached 3 corners is simply dropped.
+  - With no outline in progress the pointer **picks**: press a region to select it, drag to move or reshape it.
+- Body and border share **one colour**, each with its own strength (sliders in the Properties panel, with a live preview, plus
+  the border width). The region has two looks, from one colour and the same two numbers:
+  - **see-through** — the same colour with its translucency in the colour itself (`rgba(...)`, never an `opacity` /
+    `fill-opacity` attribute) — whenever something behind a region has to stay visible through it: **while the grid is shown**
+    (the grid is drawn under the regions, so it carries on through them) and **while the region layer is picked** (it sits
+    above the tables then, so the tables a region is being drawn over stay visible).
+  - **finished / solid** — the colour mixed into the paper, nothing showing through — on the tables layer with the grid off,
+    in the properties preview and in the **SVG** export. Regions sit behind the tables there, so the tables are unaffected,
+    and the canvas and the exported file show the very same colour.
+- A region has a **label** (drawn in the middle, in its own colour) and a **description** (drawn under the label while
+  *Show descriptions* is on; always available as a tooltip).
+- With no outline in progress: click a region to select and edit it, drag it to move the whole shape, drag a **dot** to move a
+  corner, drag a **square** (an edge's middle) to add a corner, double-click a dot to remove one (never below 3). Delete removes
+  the selected region. Paint order within the layer: *Send to back* / *Bring to front*.
+- A region is **decoration, not a grouping**: the tables inside it are not members of it and nothing about them changes
+  (that is what table groups are for). Deleting a region never touches a table.
+- Regions are part of the design: saved, versioned, undoable, in the JSON export / import and in the **SVG** export (drawn
+  behind the tables, in the finished solid colours — the canvas, the panel preview and the export all paint from one function).
+  SQL and draw.io carry no regions; a SQL import keeps the design's existing ones. *Fit* includes regions in the view. On the right, the Properties panel lists the regions when
+  nothing is selected.
 
 ### Table groups
 - Concept separate from column groups: a **table group** has a name and description and clusters whole tables.
@@ -143,6 +214,9 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   Ctrl/⌘/Shift click, the group chevron and the resize handles never deselect.
 - **Spotlight:** while a table (or a column / group in one) is selected, the rest of the canvas — other tables, lines, grid — is
   dimmed (fades in / out). The dimming ignores the pointer: other tables can still be clicked, and clicking empty canvas deselects.
+  Both **whether it dims** (also in the View menu) and **how strongly** are settings; the strength stops at **50%**, so the diagram
+  being pushed back always stays readable. The colour follows the theme; only the strength is the user's. The on / off setting is
+  about picking things **on the diagram**: it does not govern the spotlight behind a focused scenario step (below).
 - Dragging any selected table moves **all** selected tables together (one change; lines follow). A plain click on one table of a
   selection selects just that table.
 - With several tables selected the Properties panel shows only what they share: **color** and **table group** (a "mixed" state when
@@ -205,10 +279,16 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   Selecting does not unfold it. *Expand all* opens every group and unfolds every scenario; *Collapse all* closes every group, scenario and description.
 - **Clicking a step** (a row) **or a block's table name** there selects the scenario if needed and focuses that
   table on the canvas: an amber outline on top of the scenario's green ones, and a **spotlight** (the rest of the
-  canvas darkens behind it). If the table is off-screen, the canvas glides to bring it into view (a smooth 0.4 s pan; instant when *Animations* is off in Settings or the system asks for reduced motion). Clicking the same row
-  or table name again removes the focus; it also goes away when the scenario is deselected.
+  canvas darkens behind it). That spotlight **always dims**, whatever the "dim when you select something on the diagram"
+  setting says — the click means "show me this one". It uses the chosen dimming strength, or the default strength when
+  dimming is switched off (or set to zero), so it is never invisible. If the table is off-screen, the canvas glides to bring it into view (a smooth 0.4 s pan; instant when *Animations* is off in Settings or the system asks for reduced motion). Clicking the same row
+  or table name again removes the focus; it also goes away as soon as the selection changes — **clicking empty canvas**
+  (which selects nothing), picking a table on the diagram, or selecting another scenario — and the spotlight goes with it.
 - **Double-clicking a step** opens it over the Scenarios panel as **column → value pairs** (✕ or Esc closes):
-  table, step, action, name / description and where. NULL values are hidden unless *Show NULL values* is ticked.
+  table, step, action, name / description and where. NULL values are hidden unless *Show NULL values* is ticked, and
+  **Friendly names** shows the column names with spaces instead of underscores and hyphens (`customer_type` →
+  `customer type`; the real name stays in the tooltip). That is the same preference the simulation's rows use — one
+  setting for the whole app, remembered in this browser, and purely a reading aid: it never changes a name.
   An **update** shows **Before** (the record's replayed state) and **After** side by side, changed columns
   highlighted, and *Changes only* narrows the list to them; a **create** shows only its values; a **delete** shows
   the record it removes.
@@ -217,6 +297,23 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   group — or *New group…* —, transactions, delete), and so does a selected group (title, description, its
   scenarios as chips, delete — which keeps the scenarios, ungrouped). With nothing selected, the Properties panel
   lists the scenarios and has *+ Scenario* and *+ Group*.
+
+### Column names on screen
+- Wherever a column name is **shown** (the scenario row preview and step grids, the dummy-data grid, the simulation's rows
+  and its "add row" form, index chips), it wraps **at its seams** — after `_ - . / :` and at camelCase humps — and at a space
+  when *Friendly names* is on. A word is only broken when that word alone is wider than the line, so `has_sanction_match`
+  never reads as `has sanction mat` / `ch`.
+- A column name carries **no underline**: the tooltip (its real name, description and allowed values) is enough.
+
+### Top bar at narrow widths
+- The top bar is always **one row** and never overlaps itself: every control is fixed-size, so the group holding them may
+  not be squeezed below its content; the **design name truncates** instead.
+- It gives up the widest things first: the table count and the region count (below 2xl), the mode names — the mode you are
+  *in* always keeps its name — and the *Regions* caption (below xl), the inline search (an icon opens it over the bar
+  instead), undo / redo and the captions under the panel icons (below lg), and finally File / Edit / View fold into one ☰
+  menu (below md). Nothing is reachable only from the bar: the menus carry the same actions, and every icon keeps its
+  tooltip and accessible name.
+- The Properties panel narrows with the window (320px, 384px from xl) and never takes more than 45% of it.
 
 ### Views
 - Full / logical view is switched from the **View** menu (there is no toggle button in the top bar).
@@ -240,10 +337,12 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   shown after the data type) and **descriptions** (table, group and column descriptions, shown under the name).
 
 ### Settings (modal)
-Corner radius, line width, line color, stub length, label direction, default table color, show grid / markers / labels /
-attributes / descriptions, hide groups, panels, **animations** (on by default: smooth canvas glides; off = instant),
+Corner radius, line width, line color, stub length, label direction, default table color, show grid (**off by default**)
+/ markers / labels / attributes / descriptions, hide groups, **selection dimming** (on / off, and its strength — 0..50%,
+32% by default), panels, **animations** (on by default: smooth canvas glides; off = instant),
 mandatory logical properties and **undo history** (number of steps, 0 = off,
-default 50, max 500). All software-wide (same dialog on the home page and in a diagram), never per design.
+default 50, max 500). All software-wide (same dialog on the home page and in a diagram), never per design: a setting the user
+has already changed is never overwritten by a changed default.
 
 ### Keys, indexes and undo
 - **Primary key:** flag any number of columns as `PK`; more than one is a **composite primary key**. On the diagram the members are labelled `PK1`, `PK2`, … in column order.
@@ -304,9 +403,11 @@ default 50, max 500). All software-wide (same dialog on the home page and in a d
   links next to *Design information* reset the choices. The choices are remembered in the browser.
 - **Import SQL** – parses `CREATE TABLE` / `ALTER TABLE ADD FOREIGN KEY` / `COMMENT ON`. If the SQL contains the designer's
   comment tags, groups/descriptions/colors are restored; plain SQL also works. Tables are auto-laid out.
-- **Export / import JSON** – full fidelity: table positions and sizes, groups, relationships including annotation, `bend`,
-  and the computed route (side + corner points). Diagram settings are **not** included (they are application-wide); a
-  `settings` block in an older file is ignored.
+- **Export / import JSON** – full fidelity: table positions and sizes, groups, **background regions**, relationships including
+  annotation, `bend`, and the computed route (side + corner points). Diagram settings are **not** included (they are
+  application-wide); a `settings` block in an older file is ignored.
+- **SVG** also contains the background regions, drawn behind the tables in their finished solid colours (plain hex, so no
+  importer has to honour an opacity attribute, and the file matches the canvas exactly). SQL and draw.io carry no regions.
 
 ## Non-functional
 - Atomic design component structure, `src/app` as the Next.js app dir.
@@ -319,4 +420,5 @@ default 50, max 500). All software-wide (same dialog on the home page and in a d
 - Composite foreign keys are modelled as one relationship per column pair (exported as separate constraints).
 - Table-level `CHECK` constraints are ignored on import. Composite `UNIQUE` constraints and `CREATE [UNIQUE] INDEX` are imported as indexes.
 - Connections are created through the column's *References* dropdown (not by dragging between columns).
+- Background regions are not exported to SQL or draw.io, and a region's corners cannot be edited numerically (only by dragging).
 - Routing is a 3-segment orthogonal route; it does not avoid other tables.

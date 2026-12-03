@@ -5,6 +5,7 @@ import { findColumn, findGroup } from "@/domain/model";
 import { ColumnPropertiesPanel } from "./ColumnPropertiesPanel";
 import { GroupPropertiesPanel } from "./GroupPropertiesPanel";
 import { MultiTablePanel } from "./MultiTablePanel";
+import { RegionPropertiesPanel } from "./RegionPropertiesPanel";
 import { RelationshipPanel } from "./RelationshipPanel";
 import { ScenarioGroupPropertiesPanel } from "./ScenarioGroupPropertiesPanel";
 import { ScenarioPropertiesPanel } from "./ScenarioPropertiesPanel";
@@ -31,20 +32,21 @@ export function SidePanel() {
   const column = selection?.type === "column" ? findColumn(partTable, selection.id) : undefined;
   const group = selection?.type === "group" ? findGroup(partTable, selection.id) : undefined;
   const rel = selection?.type === "relationship" ? data.relationships.find((r) => r.id === selection.id) : undefined;
+  const region = selection?.type === "region" ? data.regions.find((r) => r.id === selection.id) : undefined;
   const scenario = selection?.type === "scenario" ? data.scenarios.find((x) => x.id === selection.id) : undefined;
   const scenarioGroup = selection?.type === "scenarioGroup" ? data.scenarioGroups.find((x) => x.id === selection.id) : undefined;
   const scenarios = [...(data.scenarios ?? [])].sort((a, b) => a.number - b.number);
 
   return (
-    <aside aria-label="Properties panel" className="scroll-thin w-96 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-3">
+    <aside aria-label="Properties panel" className="scroll-thin w-80 max-w-[45vw] shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-3 xl:w-96">
       <div className="mb-3 flex items-center border-b border-slate-200 pb-2">
         <h2 className="text-sm font-bold">Properties</h2>
         <IconButton className="ml-auto" onClick={() => useEditor.getState().setPanelOpen(false)} title="Hide Properties panel (Ctrl/⌘+B)" aria-label="Hide Properties panel">✕</IconButton>
       </div>
-      {viewing && (table || rel || column || group || scenario || scenarioGroup || multi.length > 1) && (
+      {viewing && (table || rel || region || column || group || scenario || scenarioGroup || multi.length > 1) && (
         <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800">Version {viewing.version} is read-only.</p>
       )}
-      {!viewing && readOnly && (table || rel || column || group || scenario || scenarioGroup || multi.length > 1) && (
+      {!viewing && readOnly && (table || rel || region || column || group || scenario || scenarioGroup || multi.length > 1) && (
         <p className="mb-3 rounded bg-slate-100 px-2 py-1.5 text-xs text-slate-600">View mode: switch to <b>Edit</b> in the top bar to change things.</p>
       )}
       {multi.length > 1 ? (
@@ -58,6 +60,8 @@ export function SidePanel() {
         <fieldset disabled={readOnly} className="contents"><GroupPropertiesPanel key={group.id} table={partTable} group={group} /></fieldset>
       ) : rel ? (
         <fieldset disabled={readOnly} className="contents"><RelationshipPanel key={rel.id} rel={rel} /></fieldset>
+      ) : region ? (
+        <fieldset disabled={readOnly} className="contents"><RegionPropertiesPanel key={region.id} region={region} /></fieldset>
       ) : scenario ? (
         <fieldset disabled={readOnly} className="contents"><ScenarioPropertiesPanel key={scenario.id} sc={scenario} /></fieldset>
       ) : scenarioGroup ? (
@@ -80,6 +84,34 @@ export function SidePanel() {
               </li>
             ))}
           </ul>
+          {data.regions.length > 0 && (
+            <>
+              <div className="mb-2 mt-5 flex items-center">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Regions ({data.regions.length})</h3>
+                <Button
+                  size="sm" className="ml-auto" disabled={readOnly}
+                  onClick={() => { useEditor.getState().setActiveLayer("regions"); }}
+                  title={readOnly ? "Switch to Edit mode to work on the region layer" : "Work on the region layer (it is raised above the tables)"}
+                >Region layer</Button>
+              </div>
+              <ul className="space-y-1">
+                {[...data.regions].reverse().map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      onClick={() => { useEditor.getState().setActiveLayer("regions"); select({ type: "region", id: r.id }); }}
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-slate-100"
+                      title={r.description || undefined}
+                    >
+                      <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: r.color }} />
+                      <span className={`truncate ${r.label ? "" : "italic text-slate-400"}`}>{r.label || "untitled region"}</span>
+                      <span className="ml-auto shrink-0 text-xs text-slate-400">{r.points.length} corners</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <div className="mb-2 mt-5 flex items-center">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Scenarios ({scenarios.length})</h3>
             <Button
@@ -105,7 +137,7 @@ export function SidePanel() {
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-xs text-slate-400">Select a table, a relationship line or a scenario to edit it.</p>
+          <p className="mt-4 text-xs text-slate-400">Select a table, a relationship line, a region or a scenario to edit it.</p>
         </div>
       )}
     </aside>

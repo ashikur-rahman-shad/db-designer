@@ -34,7 +34,7 @@ export interface TableCardProps {
   highlight?: string;
   /** Column count shown after the name; defaults to the columns of `table` (pass the full count when it is filtered). */
   totalColumns?: number;
-  /** Double-click on the header, a column or a group row; `field` is the cell that was double-clicked (column rows). */
+  /** Double-click (or right-click) on the header, a column or a group row; `field` is the cell it happened in (column rows). */
   onEdit?: (target: CardTarget, field?: CardField) => void;
   /** Drawn instead of the header (the table is edited in place), `headerHeight` px high. */
   headerEditor?: ReactNode;
@@ -124,13 +124,15 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
   // Group look, like a file tree: a group's header is a soft, rounded bar in the table colour, set off by a small gap;
   // what is inside a group sits to the right of a thin guide line running down from the header to the group's last
   // row. No borders or coloured bands: the guide lines and the indent show the nesting.
-  // Tints mix into the page "paper" colour (white, or the dark surface in the dark theme).
-  const mix = (pct: number) => `color-mix(in srgb, ${table.color} ${pct}%, var(--paper))`;
-  const headBg = mix(17);
-  const guideColor = mix(40);
+  // Tints mix into the page "paper" colour (white, or the dark surface in the dark theme). How strong each one is
+  // comes from the theme (`--tint-*`): the same percentage of a colour separates far less over a dark surface than
+  // over white, so the dark theme uses stronger tints to keep the grouping readable.
+  const mix = (strength: string) => `color-mix(in srgb, ${table.color} ${strength}, var(--paper))`;
+  const headBg = mix("var(--tint-head)");
+  const guideColor = mix("var(--tint-guide)");
   const GAP = 3; // space above and below a header bar (and, in the card look, a column box)
-  const rowBg = mix(7);
-  const selectedBg = "color-mix(in srgb, #3b82f6 12%, var(--paper))";
+  const rowBg = mix("var(--tint-row)");
+  const selectedBg = "color-mix(in srgb, #3b82f6 var(--tint-select), var(--paper))";
   const GUIDE_W = indent ? 2 : 3;
   /** x of the guide line of a group at `depth`: in the middle of the indent its content gets (canvas: the left edge). */
   const guideX = (depth: number) => (indent ? depth * indent + Math.round(indent / 2) - 1 : 0);
@@ -163,7 +165,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
   return (
     <div
       className="relative overflow-hidden"
-      style={{ width: layout.width, height: layout.height, background: cards ? undefined : `color-mix(in srgb, ${table.color} 9%, var(--paper))` }}
+      style={{ width: layout.width, height: layout.height, background: cards ? undefined : mix("var(--tint-card)") }}
       onPointerDown={(e) => { if (e.target === e.currentTarget) onSelect?.({ kind: "table" }, e); }}
     >
       {headerEditor ? (
@@ -174,6 +176,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
       <div
         {...headerProps}
         onDoubleClick={onEdit ? () => onEdit({ kind: "table" }) : headerProps?.onDoubleClick}
+        onContextMenu={onEdit ? (e) => { e.preventDefault(); onEdit({ kind: "table" }); } : undefined}
         title={onEdit ? "Double-click to edit the table" : headerProps?.title}
         className={`flex items-center px-3 text-sm font-semibold text-white ${cards ? "rounded-md" : ""} ${headerProps?.className ?? ""}`}
         style={{ height: HEADER_H, background: table.color, ...headerProps?.style }}
@@ -228,6 +231,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
               // In the dialog the whole row toggles; a click that ends a text selection must not, so text can be copied.
               onClick={toggleWholeRow && onToggleGroup ? () => { if (!hasTextSelection()) toggle(); } : undefined}
               onDoubleClick={onEdit ? () => onEdit({ kind: "group", id: g.id }) : undefined}
+              onContextMenu={onEdit ? (e) => { e.preventDefault(); onEdit({ kind: "group", id: g.id }); } : undefined}
               title={g.description || (onToggleGroup && toggleWholeRow ? `Click to collapse / expand${onEdit ? ", double-click to edit" : ""}` : undefined)}
               aria-expanded={!row.collapsed}
               data-card-row
@@ -251,7 +255,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
                       <path d="m9 6 6 6-6 6" />
                     </svg>
                   </span>
-                  <Folder color={`color-mix(in srgb, ${table.color} 85%, black)`} />
+                  <Folder color={`color-mix(in srgb, ${table.color} 85%, var(--ink))`} />
                   <span className={clip}>{mark(g.name, q)}</span>
                   <span
                     className={`ml-auto shrink-0 text-[10px] font-normal ${row.collapsed ? "text-slate-600" : "text-slate-500"}`}
@@ -299,7 +303,8 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
           <div
             onPointerDown={(e) => onSelect?.({ kind: "column", id: c.id }, e)}
             onDoubleClick={onEdit ? (e) => onEdit({ kind: "column", id: c.id }, fieldOf(e)) : undefined}
-            title={onEdit ? "Double-click to edit" : undefined}
+            onContextMenu={onEdit ? (e) => { e.preventDefault(); onEdit({ kind: "column", id: c.id }, fieldOf(e)); } : undefined}
+            title={onEdit ? "Double-click (or right-click) to edit" : undefined}
             data-card-row
             className={cards
               ? `absolute grid overflow-hidden rounded-md text-xs ${selected ? "ring-1 ring-inset ring-blue-500" : ""}`

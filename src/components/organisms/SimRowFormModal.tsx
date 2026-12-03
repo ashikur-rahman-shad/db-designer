@@ -5,6 +5,7 @@ import type { Column, TableModel } from "@/domain/types";
 import { insertSimRow, runSql } from "@/lib/simulationApi";
 import { qi } from "@/lib/sql/sqlite";
 import { useEditor } from "@/store/editorStore";
+import { ColumnName } from "../atoms/ColumnName";
 import { Button } from "../atoms/Button";
 import { Modal } from "../molecules/Modal";
 
@@ -108,7 +109,7 @@ export function SimRowFormModal({ table, simColumns, onClose, onAdded }: {
             return (
               <div key={c.id}>
                 <div className="mb-0.5 flex items-baseline gap-1.5 text-xs">
-                  <label htmlFor={id} className="mono font-semibold text-slate-800">{c.name}</label>
+                  <label htmlFor={id} className="mono font-semibold text-slate-800"><ColumnName name={c.name} /></label>
                   <span className="mono text-[10px] text-slate-400">{c.dataType}</span>
                   {c.primaryKey && <span className="text-[10px] font-bold text-amber-600">PK</span>}
                   {rel && <span className="text-[10px] font-bold text-blue-600" title={`References ${to?.name}.${findColumn(to, rel.toColumnId)?.name}`}>FK → {to?.name}</span>}

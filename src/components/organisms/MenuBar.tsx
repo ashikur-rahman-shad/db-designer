@@ -13,6 +13,7 @@ import { Button } from "../atoms/Button";
 import { themeMenu } from "@/lib/themeMenu";
 import { useTheme } from "@/lib/theme";
 import { MenuDropdown, type MenuEntry } from "../molecules/MenuDropdown";
+import { ThemeToggle } from "../molecules/ThemeToggle";
 import { DesignInfoModal } from "./DesignInfoModal";
 import { DataDictionaryModal } from "./DataDictionaryModal";
 import { ExportSqlModal } from "./ExportSqlModal";
@@ -38,7 +39,7 @@ async function copyProtocol(name: "json" | "sql") {
 function exportSvg() {
   const s = useEditor.getState();
   const svg = buildSvg(s.data, s.settings);
-  if (!svg) return alert("Nothing to export: the design has no tables.");
+  if (!svg) return alert("Nothing to export: the design has no tables and no regions.");
   downloadText(`${safeFileName(s.meta.name)}.svg`, svg, "image/svg+xml");
 }
 
@@ -74,6 +75,9 @@ export function MenuBar() {
   const future = useEditor((s) => s.future.length);
   const undoLimit = useEditor((s) => s.undoLimit);
   const mode = useEditor((s) => s.mode);
+  // The canvas layer the pointer works on. Offered in Edit mode only (drawing regions is an edit).
+  const regionLayer = useEditor((s) => s.activeLayer === "regions");
+  const regionCount = useEditor((s) => s.data.regions.length);
   const readOnly = useReadOnly();
   const canUndo = !readOnly && undoLimit > 0 && past > 0;
   const canRedo = !readOnly && undoLimit > 0 && future > 0;
@@ -110,7 +114,7 @@ export function MenuBar() {
       <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
     </svg>
   );
-  const iconBtn = "hidden rounded p-1 sm:block text-slate-600 hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-30";
+  const iconBtn = "hidden rounded p-1 lg:block text-slate-600 hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-30";
 
   const fileEntries: MenuEntry[] = [
       { label: "Design info…", disabled: readOnly, onClick: () => setDialog("info") },
@@ -161,6 +165,7 @@ export function MenuBar() {
       { type: "separator" },
       { label: "Hide groups (always on in logical view)", checked: settings.hideGroups || settings.viewMode === "logical", disabled: settings.viewMode === "logical", onClick: () => st.updateSettings({ hideGroups: !settings.hideGroups }) },
       { label: "Show grid", checked: settings.showGrid, onClick: () => st.updateSettings({ showGrid: !settings.showGrid }) },
+      { label: "Dim the rest when you select something on the diagram", checked: settings.dimOnSelect, onClick: () => st.updateSettings({ dimOnSelect: !settings.dimOnSelect }) },
       { label: "Show column attributes (not null, unique, enum…)", checked: settings.showAttributes, onClick: () => st.updateSettings({ showAttributes: !settings.showAttributes }) },
       { label: "Show descriptions", checked: settings.showDescriptions, onClick: () => st.updateSettings({ showDescriptions: !settings.showDescriptions }) },
       { label: "Show line annotations", checked: settings.showLabels, onClick: () => st.updateSettings({ showLabels: !settings.showLabels }) },
@@ -195,11 +200,19 @@ export function MenuBar() {
 
   return (
     <header className="relative flex h-11 shrink-0 items-center gap-1 whitespace-nowrap border-b border-slate-200 bg-white px-2">
-      {/* Always one row. Wide (xl+): the two side groups share the free space equally (search centred) but never get
-          narrower than their content. Narrower: the search takes whatever is left between them, and the design name
-          truncates first. Below md the search becomes an icon that opens a full-width field over the bar; below sm the
-          File / Edit / View menus fold into one menu. */}
-      <div className="flex min-w-0 shrink items-center gap-1 xl:min-w-max xl:flex-1 xl:basis-0">
+      {/* Always one row, and it must never overlap itself: every control is `shrink-0`, so the group holding them is
+          `min-w-min` — squeezed below its own content, its children would spill out of it and across the controls
+          beside them (which is what used to happen). The design name is the one thing that gives way: it truncates.
+
+          What the bar gives up as it narrows, widest first:
+            2xl  everything — the table count and the number of regions
+            xl   the mode names (the mode you are *in* keeps its name at every width), "Regions", a longer design name
+            xl   ... and the captions under the Scenarios / Properties icons
+            lg   the inline search (below this an icon opens it over the bar), undo / redo (still in the Edit menu)
+            md   File / Edit / View as separate menus (below this they fold into one ☰ menu), the theme switch
+          Below that the icons alone remain: every one of them has a title and an aria-label, and nothing is reachable
+          only from the bar — the menus carry the same actions. */}
+      <div className="flex min-w-min shrink items-center gap-1 xl:flex-1 xl:basis-0">
       {/* While the table view is open, "back" closes it and returns to the design (canvas) instead of leaving the editor. */}
       {detailOpen ? (
         <button type="button" onClick={() => { const s = useEditor.getState(); s.openDetail(null); }} className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to the design" aria-label="Back to the design">←</button>
@@ -221,7 +234,7 @@ export function MenuBar() {
           <path d="M6.5 3v12" />
           {scenarioPanelOpen && <rect x="2" y="3" width="4.5" height="12" fill="currentColor" stroke="none" opacity="0.35" />}
         </svg>
-        <span className="mt-0.5 text-[9px] font-medium">Scenarios</span>
+        <span className="mt-0.5 hidden text-[9px] font-medium xl:block">Scenarios</span>
       </button>
       ) : (
       <button
@@ -237,13 +250,13 @@ export function MenuBar() {
           <path d="M6.5 3v12M9 7.5l1.6 1.5L9 10.5M12 11h2" />
           {scenarioPanelOpen && <rect x="2" y="3" width="4.5" height="12" fill="currentColor" stroke="none" opacity="0.35" />}
         </svg>
-        <span className="mt-0.5 text-[9px] font-medium">SQL</span>
+        <span className="mt-0.5 hidden text-[9px] font-medium xl:block">SQL</span>
       </button>
       )}
-      <button type="button" onClick={() => !readOnly && setDialog("info")} className="min-w-0 max-w-64 shrink truncate rounded px-1.5 py-1 text-sm font-semibold hover:bg-slate-100" title={meta.name ? `${meta.name} — edit design info` : "Edit design info"}>
+      <button type="button" onClick={() => !readOnly && setDialog("info")} className="min-w-10 max-w-32 shrink truncate rounded px-1.5 py-1 text-sm font-semibold hover:bg-slate-100 xl:max-w-56" title={meta.name ? `${meta.name} — edit design info` : "Edit design info"}>
         {meta.name || "Untitled"}
       </button>
-      <div className="flex shrink-0 sm:hidden">
+      <div className="flex shrink-0 md:hidden">
         <MenuDropdown
           ariaLabel="Menu"
           title="Menu"
@@ -255,7 +268,7 @@ export function MenuBar() {
           ]}
         />
       </div>
-      <div className="hidden shrink-0 items-center sm:flex">
+      <div className="hidden shrink-0 items-center md:flex">
         <MenuDropdown label="File" entries={fileEntries} />
         <MenuDropdown label="Edit" entries={editEntries} />
         <MenuDropdown label="View" entries={viewEntries} />
@@ -265,7 +278,7 @@ export function MenuBar() {
       <button type="button" onClick={() => st.redo()} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl/⌘+Shift+Z)" className={iconBtn}>{undoIcon(true)}</button>
       </div>
       {/* Inline search (md+): fills the gap between the side groups, up to 18rem. */}
-      <div className="hidden min-w-32 flex-1 justify-center px-1 md:flex xl:flex-none">
+      <div className="hidden min-w-28 flex-1 justify-center px-1 lg:flex xl:flex-none">
         <div className="w-full max-w-72 xl:w-72">{searchField}</div>
       </div>
       <div className="ml-auto flex shrink-0 items-center justify-end gap-1 xl:ml-0 xl:min-w-max xl:flex-1 xl:basis-0">
@@ -274,11 +287,35 @@ export function MenuBar() {
         onClick={() => setSearchOpen(true)}
         aria-label="Search"
         title={search ? `Search: “${search}”` : "Search tables, columns, lines"}
-        className={`relative shrink-0 rounded p-1.5 hover:bg-slate-100 md:hidden ${search ? "text-blue-600" : "text-slate-500"}`}
+        className={`relative shrink-0 rounded p-1.5 hover:bg-slate-100 lg:hidden ${search ? "text-blue-600" : "text-slate-500"}`}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         {search && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-blue-600" />}
       </button>
+      {/* The bar is wide enough from md: day / night / system as icons (the View menu keeps them with their names). */}
+      <ThemeToggle className="hidden md:flex" />
+      {/* The region layer: its own control beside the mode switch, because it changes what the pointer does rather than
+          what may be changed. Edit mode only — leaving Edit puts the pointer back on the tables layer. */}
+      {shownMode === "edit" && (
+        <button
+          type="button"
+          onClick={() => st.setActiveLayer(regionLayer ? "tables" : "regions")}
+          aria-pressed={regionLayer}
+          aria-label="Region layer"
+          title={regionLayer
+            ? "Back to the tables layer (regions go behind the tables again)"
+            : "Region layer: draw areas over the diagram. Drag on empty canvas to start one, click to drop each corner, Enter closes it, Esc cancels."}
+          className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-1.5 text-xs font-medium transition-colors lg:px-2.5 lg:py-1 ${
+            regionLayer ? "bg-slate-800 text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+          }`}
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 9l6-5 9 3-1.5 9L8 20Z" />
+          </svg>
+          <span className="hidden xl:inline">Regions</span>
+          {regionCount > 0 && <span className={`hidden 2xl:inline ${regionLayer ? "text-slate-300" : "text-slate-400"}`}>({regionCount})</span>}
+        </button>
+      )}
       {/* Mode switch. Edit: change the design. View: look only (nothing can be edited, moved or dragged). Simulate: a
           SQLite database built from the design and its dummy data (run SQL, browse rows); the design is read-only. */}
       <div role="radiogroup" aria-label="Mode" className="flex shrink-0 items-center rounded-full bg-slate-100 p-0.5 text-xs font-medium">
@@ -302,14 +339,15 @@ export function MenuBar() {
               if (simStatus === "on") stopSimulation();
               st.setMode(m.key);
             }}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors disabled:cursor-not-allowed ${shownMode === m.key ? m.on : "text-slate-500 enabled:hover:text-slate-700 disabled:opacity-50"} ${m.key === "simulate" && simStatus === "starting" ? "animate-pulse" : ""}`}
+            className={`flex items-center gap-1 rounded-full px-2 py-1 transition-colors disabled:cursor-not-allowed lg:px-2.5 ${shownMode === m.key ? m.on : "text-slate-500 enabled:hover:text-slate-700 disabled:opacity-50"} ${m.key === "simulate" && simStatus === "starting" ? "animate-pulse" : ""}`}
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{m.icon}</svg>
-            {m.label}
+            {/* Narrow: only the mode you are in says its name, so the switch still reads at a glance. */}
+            <span className={shownMode === m.key ? "" : "hidden xl:inline"}>{m.label}</span>
           </button>
         ))}
       </div>
-      <span className="hidden shrink-0 whitespace-nowrap px-1 text-xs text-slate-500 lg:inline" title="Number of tables in this design">
+      <span className="hidden shrink-0 whitespace-nowrap px-1 text-xs text-slate-500 2xl:inline" title="Number of tables in this design">
         {tableCount} {tableCount === 1 ? "table" : "tables"}
       </span>
       <span
@@ -331,7 +369,11 @@ export function MenuBar() {
         title="Version history"
         className={`shrink-0 rounded px-2 py-1 text-xs ${viewing ? "bg-amber-100 font-semibold text-amber-800 hover:bg-amber-200" : "text-slate-600 hover:bg-slate-100"}`}
       >
-        {viewing ? <>v{viewing.version}<span className="hidden sm:inline"> · viewing</span></> : versionInfo.latest ? `v${versionInfo.latest}` : "No versions"}
+        {viewing
+          ? <>v{viewing.version}<span className="hidden sm:inline"> · viewing</span></>
+          : versionInfo.latest
+            ? `v${versionInfo.latest}`
+            : <><span className="hidden md:inline">No versions</span><span className="md:hidden">v–</span></>}
         {modified && <span className="ml-1 text-amber-600" title="Changes since this version" aria-label="Modified">●</span>}
       </button>
       {viewing ? (
@@ -383,12 +425,12 @@ export function MenuBar() {
           <path d="M11.5 3v12" />
           {panelOpen && <rect x="11.5" y="3" width="4.5" height="12" fill="currentColor" stroke="none" opacity="0.35" />}
         </svg>
-        <span className="mt-0.5 text-[9px] font-medium">{simStatus === "off" ? "Properties" : "Values"}</span>
+        <span className="mt-0.5 hidden text-[9px] font-medium xl:block">{simStatus === "off" ? "Properties" : "Values"}</span>
       </button>
       </div>
       {/* Narrow screens: the search opens as a full-width field over the bar. */}
       {searchOpen && (
-        <div className="absolute inset-0 z-30 flex items-center gap-2 bg-white px-2 md:hidden">
+        <div className="absolute inset-0 z-30 flex items-center gap-2 bg-white px-2 lg:hidden">
           <button type="button" onClick={() => setSearchOpen(false)} className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Close search (the filter stays on)" aria-label="Close search">←</button>
           {searchField}
         </div>
@@ -405,8 +447,12 @@ export function MenuBar() {
           replacing
           onClose={close}
           onImport={({ meta: m, data, source }) => {
-            // SQL carries no scenarios: keep this design's own.
-            if (source === "sql") data.scenarios = useEditor.getState().data.scenarios;
+            // SQL carries neither scenarios nor regions: keep this design's own.
+            if (source === "sql") {
+              const cur = useEditor.getState().data;
+              data.scenarios = cur.scenarios;
+              data.regions = cur.regions;
+            }
             useEditor.getState().replaceAll(data, m);
             close();
           }}

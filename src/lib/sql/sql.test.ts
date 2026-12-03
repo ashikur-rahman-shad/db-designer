@@ -19,6 +19,7 @@ function sample(): DesignData {
     tableGroups: [],
     tables: [users, orders],
     relationships: [newRelationship({ fromTableId: orders.id, fromColumnId: uid.id, toTableId: users.id, toColumnId: id.id, onDelete: "CASCADE", label: "places" })],
+    regions: [],
     scenarios: [],
     scenarioGroups: [],
   };
@@ -109,7 +110,7 @@ describe("logical flag in SQL", () => {
   it("exports `@column.logical: true` only for logical columns, and round trips", () => {
     const t = newTable({ items: [newColumn({ name: "a", logicalErd: true }), newColumn({ name: "b", logicalErd: false })] });
     const meta = { name: "x", shortDescription: "", longDescription: "" };
-    const sql = exportSql(meta, { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] });
+    const sql = exportSql(meta, { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] });
     expect(sql).toMatch(/"a" [^\n]*-- @logical\n/);
     expect(sql).not.toMatch(/"b" [^\n]*--/);
     const back = parseSql(sql).data.tables[0].items as ReturnType<typeof newColumn>[];
@@ -130,7 +131,7 @@ describe("indexes and composite keys", () => {
         { id: "ix2", name: "idx_note", columnIds: [note.id], unique: false },
       ],
     });
-    return { data: { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] } as DesignData, t };
+    return { data: { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] } as DesignData, t };
   }
   const meta = { name: "D", shortDescription: "", longDescription: "" };
 
@@ -242,7 +243,7 @@ describe("enum values are real SQL", () => {
   const meta = { name: "E", shortDescription: "", longDescription: "" };
   const mk = () => {
     const t = newTable({ name: "t", items: [newColumn({ name: "flag", dataType: "VARCHAR(1)", enumValues: "Y, N", description: "Is it" })] });
-    return { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] } as DesignData;
+    return { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] } as DesignData;
   };
 
   it("uses a CHECK ... IN constraint (ANSI, Oracle, PostgreSQL) and ENUM (MySQL)", () => {
@@ -267,7 +268,7 @@ describe("enum values are real SQL", () => {
 describe("table groups by position", () => {
   const meta = { name: "G", shortDescription: "", longDescription: "" };
   it("keeps a group's tables together, groupless tables last, and reads membership from the position", () => {
-    const d: DesignData = { tableGroups: [{ id: "a", name: "A", description: "first" }, { id: "b", name: "B", description: "" }], tables: [], relationships: [], scenarios: [], scenarioGroups: [] };
+    const d: DesignData = { tableGroups: [{ id: "a", name: "A", description: "first" }, { id: "b", name: "B", description: "" }], tables: [], relationships: [], regions: [], scenarios: [], scenarioGroups: [] };
     const mk = (name: string, groupId: string | null) => newTable({ name, groupId, description: `the ${name}`, items: [newColumn({ name: "id", dataType: "INT" })] });
     d.tables = [mk("t1", "b"), mk("t2", null), mk("t3", "a"), mk("t4", "b")];
     const opts = { colors: false, logicalFlags: false };
@@ -317,7 +318,7 @@ describe("nested column groups", () => {
     const B = newGroup({ name: "B", description: "inner", items: [b1, C] });
     const A = newGroup({ name: "A", items: [a1, B, a2, newGroup({ name: "D" })] });
     const t = newTable({ name: "t", items: [A, top] });
-    const data: DesignData = { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] };
+    const data: DesignData = { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] };
     const meta = { name: "x", shortDescription: "", longDescription: "" };
     const sql = exportSql(meta, data);
     expect(sql).toContain("-- @group A > B > C");
@@ -333,7 +334,7 @@ describe("nested column groups", () => {
   it("without column groups, nested columns are written flat", () => {
     const inner = newGroup({ name: "B", items: [newColumn({ name: "x" })] });
     const t = newTable({ name: "t", items: [newGroup({ name: "A", items: [inner] })] });
-    const sql = exportSql({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [t], relationships: [], scenarios: [], scenarioGroups: [] }, { ...PLAIN_EXPORT_OPTIONS, columnGroups: false });
+    const sql = exportSql({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] }, { ...PLAIN_EXPORT_OPTIONS, columnGroups: false });
     expect(sql).not.toContain("@group");
     expect(parseSql(sql).data.tables[0].items.map((i) => i.name)).toEqual(["x"]);
   });
