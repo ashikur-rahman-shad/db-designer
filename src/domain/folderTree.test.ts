@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildFolderTree, countDesigns, filterFolderTree, folderPath, isWithin } from "./folderTree";
 import type { DesignSummary, Folder } from "./types";
 
-const f = (id: string, name: string, parentId: string | null = null): Folder => ({ id, name, parentId, createdAt: "", updatedAt: "" });
+const f = (id: string, name: string, parentId: string | null = null): Folder => ({ id, name, description: "", parentId, createdAt: "", updatedAt: "" });
 const d = (id: string, folderId: string | null, name = id): DesignSummary & { folderId: string | null } =>
   ({ id, name, folderId, shortDescription: "", longDescription: "", tableCount: 0, createdAt: "", updatedAt: "" });
 /** designId → folderId for test designs. */
@@ -66,5 +66,29 @@ describe("folderTree navigation helpers", async () => {
     expect(sortDesigns(list, "updated").map((x) => x.id)).toEqual(["2", "1", "3"]);
     expect(sortDesigns(list, "tables").map((x) => x.id)).toEqual(["2", "1", "3"]);
     expect(sortDesigns(list, "created").map((x) => x.id)).toEqual(["1", "3", "2"]);
+  });
+});
+
+describe("orderEntries", async () => {
+  const { orderEntries } = await import("./folderTree");
+  const fs = buildFolderTree([f("a", "A folder"), f("c", "C folder")], []).folders;
+  const ds = [{ ...d("b", null, "b db design"), updatedAt: "9" }];
+  const names = (list: ReturnType<typeof orderEntries>) => list.map((e) => (e.kind === "folder" ? e.node.folder.name : e.design.name));
+  it("folders first, or mixed alphabetically", () => {
+    expect(names(orderEntries(fs, ds, "name", true))).toEqual(["A folder", "C folder", "b db design"]);
+    expect(names(orderEntries(fs, ds, "name", false))).toEqual(["A folder", "b db design", "C folder"]);
+  });
+  it("mixed by another sort uses each item's own value, ties by name", () => {
+    expect(names(orderEntries(fs, ds, "updated", false))).toEqual(["b db design", "A folder", "C folder"]);
+  });
+});
+
+describe("folder descriptions in search", () => {
+  it("a folder whose description matches is kept with its contents", () => {
+    const fs = [{ ...f("x", "Archive"), description: "Retired banking schemas" }, f("y", "Other")];
+    const t = build(fs, [d("k", "x", "kept")]);
+    const r = filterFolderTree(t, "banking");
+    expect(r.folders.map((n) => n.folder.id)).toEqual(["x"]);
+    expect(r.folders[0].designs.map((x) => x.id)).toEqual(["k"]);
   });
 });

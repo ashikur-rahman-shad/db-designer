@@ -10,6 +10,8 @@ import { buildSvg } from "@/lib/exportSvg";
 import { exportJson } from "@/lib/json";
 import { useEditor, useReadOnly } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
+import { themeMenu } from "@/lib/themeMenu";
+import { useTheme } from "@/lib/theme";
 import { MenuDropdown, type MenuEntry } from "../molecules/MenuDropdown";
 import { DesignInfoModal } from "./DesignInfoModal";
 import { DataDictionaryModal } from "./DataDictionaryModal";
@@ -82,6 +84,7 @@ export function MenuBar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const st = useEditor.getState();
+  const [theme, setTheme] = useTheme();
   const close = () => setDialog(null);
 
   // Ctrl/Cmd+S = the "Save version" button (and stops the browser's own "save page" dialog).
@@ -162,6 +165,8 @@ export function MenuBar() {
       { label: "Show descriptions", checked: settings.showDescriptions, onClick: () => st.updateSettings({ showDescriptions: !settings.showDescriptions }) },
       { label: "Show line annotations", checked: settings.showLabels, onClick: () => st.updateSettings({ showLabels: !settings.showLabels }) },
       { label: "Show cardinality markers", checked: settings.showMarkers, onClick: () => st.updateSettings({ showMarkers: !settings.showMarkers }) },
+      { type: "separator" },
+      themeMenu(theme, setTheme),
     ];
   const searchField = (
       <div className="relative w-full">

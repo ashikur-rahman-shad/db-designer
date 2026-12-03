@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { countDesigns, type FolderNode } from "@/domain/folderTree";
+import { countDesigns, type FolderNode, type TreeEntry } from "@/domain/folderTree";
 import type { DesignSummary } from "@/domain/types";
 import { buttonMenu, contextMenu, plural, type HomeActions } from "./homeActions";
 import { useDropTarget } from "./homeDnd";
@@ -8,62 +8,73 @@ import { SelectCheck, useSelectable } from "./homeSelection";
 import { DiagramIcon, FolderIcon, UiIcon } from "./icons";
 import type { ViewItems } from "./views";
 
-/** Cards: folders first (click to open, drop to move into), then designs. */
-export function GridView({ items, actions }: { items: ViewItems; actions: HomeActions }) {
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4";
+
+/**
+ * Same-sized cards (folders open on click and take drops). With "Folders first" the designs start on a new row after
+ * the folders (two grids with identical columns, so cards keep the same size); otherwise one mixed grid.
+ */
+export function GridView({ items, actions, foldersFirst }: { items: ViewItems; actions: HomeActions; foldersFirst: boolean }) {
+  const card = (e: TreeEntry) => e.kind === "folder"
+    ? <FolderCard key={`f:${e.node.folder.id}`} node={e.node} location={items.locations?.get(e.node.folder.id)} actions={actions} />
+    : <DesignCard key={`d:${e.design.id}`} design={e.design} location={items.locations?.get(e.design.id)} actions={actions} />;
+  const entries = items.entries ?? actions.arrange(items.folders, items.designs);
+  if (!foldersFirst) return <div className={GRID}>{entries.map(card)}</div>;
+  const fs = entries.filter((e) => e.kind === "folder"), ds = entries.filter((e) => e.kind === "design");
   return (
-    <div className="space-y-6">
-      {items.folders.length > 0 && (
-        <section>
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Folders</h2>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
-            {items.folders.map((n) => <FolderCard key={n.folder.id} node={n} location={items.locations?.get(n.folder.id)} actions={actions} />)}
-          </div>
-        </section>
-      )}
-      {items.designs.length > 0 && (
-        <section>
-          {items.folders.length > 0 && <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Designs</h2>}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
-            {items.designs.map((d) => <DesignCard key={d.id} design={d} location={items.locations?.get(d.id)} actions={actions} />)}
-          </div>
-        </section>
-      )}
+    <div className="space-y-4">
+      {fs.length > 0 && <div className={GRID}>{fs.map(card)}</div>}
+      {ds.length > 0 && <div className={GRID}>{ds.map(card)}</div>}
     </div>
   );
 }
 
+/** Same shape as a design card: name, its description (or a preview of what is inside), counts and Open. */
 function FolderCard({ node, location, actions }: { node: FolderNode; location?: string; actions: HomeActions }) {
   const drop = useDropTarget(node.folder.id, "main");
-  const sel = useSelectable({ kind: "folder", id: node.folder.id }, "main");
+  const sel = useSelectable({ kind: "folder", id: node.folder.id }, "main", () => actions.openFolder(node.folder.id));
   const n = countDesigns(node);
+  const inside = actions.arrange(node.folders, node.designs).map((e) => (e.kind === "folder" ? e.node.folder.name : e.design.name));
+  const counts = [node.folders.length ? plural(node.folders.length, "folder") : "", plural(n, "design")].filter(Boolean).join(" · ");
   return (
     <div
       {...drop.props}
       {...sel.props}
-      onClick={() => actions.openFolder(node.folder.id)}
       onContextMenu={contextMenu(actions, () => actions.folderMenu(node))}
-      className={`group flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 shadow-sm transition-colors ${
+      className={`group flex cursor-pointer flex-col rounded-lg border p-4 shadow-sm transition-colors ${
         drop.over ? "border-blue-400 bg-blue-50 ring-2 ring-blue-200"
           : sel.selected ? "border-blue-500 bg-blue-50 ring-2 ring-blue-300"
-          : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+          : "border-slate-200 bg-white hover:border-slate-300"
       }`}
-      title={`Open folder “${node.folder.name}” · Ctrl/⌘+click to select`}
+      title={`${node.folder.description ? `${node.folder.description}\n\n` : ""}Double-click to open “${node.folder.name}”`}
     >
-      <SelectCheck selected={sel.selected} />
-      <FolderIcon className="h-7 w-7" />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold text-slate-800">{node.folder.name}</div>
-        <div className="truncate text-xs text-slate-500">
-          {location ? `in ${location}` : [node.folders.length ? plural(node.folders.length, "folder") : "", plural(n, "design")].filter(Boolean).join(" · ")}
-        </div>
+      <div className="flex items-start gap-2">
+        <SelectCheck selected={sel.selected} className="mt-1" />
+        <FolderIcon className="mt-0.5 h-5 w-5" />
+        <span className="min-w-0 flex-1 truncate text-base font-semibold text-slate-900" title={node.folder.name}>{node.folder.name}</span>
+        <MoreButton onClick={buttonMenu(actions, () => actions.folderMenu(node))} />
       </div>
-      <MoreButton onClick={buttonMenu(actions, () => actions.folderMenu(node))} />
+      {location && <p className="mt-0.5 truncate text-xs text-slate-400">in {location}</p>}
+      <p className="mt-1 line-clamp-2 min-h-10 text-sm text-slate-600">
+        {node.folder.description || (inside.length ? inside.join(", ") : <span className="italic text-slate-400">Empty folder</span>)}
+      </p>
+      <div className="mt-3 flex items-center gap-2">
+        <span className="text-xs text-slate-400">{counts}</span>
+        <button
+          type="button"
+          data-no-select
+          onClick={(e) => { e.stopPropagation(); actions.openFolder(node.folder.id); }}
+          className="ml-auto rounded-md bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          Open
+        </button>
+      </div>
     </div>
   );
 }
 
 function DesignCard({ design: d, location, actions }: { design: DesignSummary; location?: string; actions: HomeActions }) {
-  const sel = useSelectable({ kind: "design", id: d.id }, "main");
+  const sel = useSelectable({ kind: "design", id: d.id }, "main", () => actions.openDesign(d.id));
   return (
     <div
       {...sel.props}
@@ -88,7 +99,7 @@ function DesignCard({ design: d, location, actions }: { design: DesignSummary; l
         <span className="text-xs text-slate-400" title={`Updated ${new Date(d.updatedAt).toLocaleString()}`}>
           {plural(d.tableCount, "table")} · {new Date(d.updatedAt).toLocaleDateString()}
         </span>
-        <Link href={`/designs/${d.id}`} className="ml-auto rounded-md bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700">
+        <Link href={`/designs/${d.id}`} data-no-select className="ml-auto rounded-md bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700">
           Open
         </Link>
       </div>

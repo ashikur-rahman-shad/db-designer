@@ -3,9 +3,11 @@ import { isWithin } from "@/domain/folderTree";
 import type { Folder, FolderTreeData } from "@/domain/types";
 import { getDb } from "./db";
 
-interface Row { id: string; name: string; parent_id: string | null; created_at: string; updated_at: string }
+interface Row { id: string; name: string; description: string | null; parent_id: string | null; created_at: string; updated_at: string }
 
-const toFolder = (r: Row): Folder => ({ id: r.id, name: r.name, parentId: r.parent_id, createdAt: r.created_at, updatedAt: r.updated_at });
+const toFolder = (r: Row): Folder => ({
+  id: r.id, name: r.name, description: r.description ?? "", parentId: r.parent_id, createdAt: r.created_at, updatedAt: r.updated_at,
+});
 
 export class FolderError extends Error {}
 
@@ -29,19 +31,25 @@ export const folderRepository = {
     return r ? toFolder(r) : null;
   },
 
-  create(name: string, parentId: string | null = null): Folder {
+  create(name: string, parentId: string | null = null, description = ""): Folder {
     const now = new Date().toISOString();
     const id = randomUUID();
     const parent = parentId && this.get(parentId) ? parentId : null;
     getDb()
-      .prepare("INSERT INTO folders (id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
-      .run(id, name.trim() || "New folder", parent, now, now);
+      .prepare("INSERT INTO folders (id, name, description, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, name.trim() || "New folder", description.trim(), parent, now, now);
     return this.get(id)!;
   },
 
   rename(id: string, name: string): Folder | null {
     if (!name.trim()) throw new FolderError("Folder name is required");
     getDb().prepare("UPDATE folders SET name = ?, updated_at = ? WHERE id = ?").run(name.trim(), new Date().toISOString(), id);
+    return this.get(id);
+  },
+
+  /** Set the folder's description ('' clears it). */
+  describe(id: string, description: string): Folder | null {
+    getDb().prepare("UPDATE folders SET description = ?, updated_at = ? WHERE id = ?").run(description.trim(), new Date().toISOString(), id);
     return this.get(id);
   },
 

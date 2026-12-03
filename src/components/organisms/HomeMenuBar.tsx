@@ -1,8 +1,9 @@
 "use client";
 import type { ViewOptions } from "@/domain/viewOptions";
 import type { HomeLayout } from "@/lib/homePrefs";
+import { useTheme } from "@/lib/theme";
+import { themeMenu } from "@/lib/themeMenu";
 import { MenuDropdown } from "../molecules/MenuDropdown";
-import { ViewModeToggle } from "../molecules/ViewModeToggle";
 import { UiIcon } from "./home/icons";
 
 /** Top menu of the home page: only the parts that apply without an open design. */
@@ -21,6 +22,7 @@ export function HomeMenuBar({
   sidebar: boolean;
   onSidebar: (show: boolean) => void;
 }) {
+  const [theme, setTheme] = useTheme();
   return (
     <header className="flex h-11 items-center gap-2 border-b border-slate-200 bg-white px-3">
       <button
@@ -49,6 +51,7 @@ export function HomeMenuBar({
           { label: "List view", checked: layout === "list", onClick: () => onLayout("list") },
           { label: "Tree view", checked: layout === "tree", onClick: () => onLayout("tree") },
           { label: "Show explorer panel", checked: sidebar, onClick: () => onSidebar(!sidebar) },
+          themeMenu(theme, setTheme),
           { type: "separator" },
           { label: "Full view (all columns)", checked: viewOptions.viewMode === "full", onClick: () => onChange({ viewMode: "full" }) },
           { label: "Logical view (logical columns only)", checked: viewOptions.viewMode === "logical", onClick: () => onChange({ viewMode: "logical" }) },
@@ -61,9 +64,7 @@ export function HomeMenuBar({
           { label: "Show cardinality markers", checked: viewOptions.showMarkers, onClick: () => onChange({ showMarkers: !viewOptions.showMarkers }) },
         ]}
       />
-      <MenuDropdown label="Settings" entries={[{ label: "Settings…", onClick: onSettings }]} />
-      <span className="mx-1 h-5 w-px bg-slate-200" />
-      <ViewModeToggle viewMode={viewOptions.viewMode} onChange={(viewMode) => onChange({ viewMode })} />
+      <MenuDropdown label="Settings" entries={[{ label: "Diagram settings…", onClick: onSettings }, themeMenu(theme, setTheme)]} />
     </header>
   );
 }

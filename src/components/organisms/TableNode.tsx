@@ -9,6 +9,19 @@ import { TableCard } from "./TableCard";
 /** Backdrop colour around a table focused from the Scenarios panel. */
 const SPOTLIGHT = "rgba(15, 23, 42, 0.35)";
 
+/**
+ * Click-to-deselect: clicking what is already selected (a table, or a column / group in it) deselects it — after a short
+ * pause, because the first click of a double-click (which opens the table view) must not drop the selection. Any new
+ * press on a table cancels a pending deselect. One timer for the canvas (one pointer).
+ */
+const DESELECT_DELAY = 250;
+let pendingDeselect: ReturnType<typeof setTimeout> | undefined;
+const cancelDeselect = () => { clearTimeout(pendingDeselect); pendingDeselect = undefined; };
+
+/** Border + outward glow of a selected table, in the table's colour (box-shadows, so the layout does not move). */
+export const selectedGlow = (color: string) =>
+  `0 0 0 3px ${color}, 0 0 14px 4px color-mix(in srgb, ${color} 55%, transparent), 0 0 32px 8px color-mix(in srgb, ${color} 22%, transparent), 0 6px 16px -4px rgba(15, 23, 42, 0.3)`;
+
 export function TableNode({ table }: { table: TableModel }) {
   const data = useEditor((s) => s.data);
   const sel = useEditor((s) => s.selection);
@@ -22,6 +35,8 @@ export function TableNode({ table }: { table: TableModel }) {
   // Dragging a header moves every selected table together (starts = their positions when the drag began).
   const drag = useRef<{ px: number; py: number; moved: boolean; collapseTo: string | null; starts: { id: string; x: number; y: number }[] } | null>(null);
   const resize = useRef<{ px: number; w: number; x: number } | null>(null);
+  /** What was selected when this table was pressed (null = a press that cannot deselect: modifier key, other button). */
+  const press = useRef<{ before: string; x: number; y: number } | null>(null);
 
   const q = normalizeQuery(useEditor((s) => s.search));
   const settings = useEditor((s) => s.settings);
@@ -39,11 +54,31 @@ export function TableNode({ table }: { table: TableModel }) {
       data-table-id={table.id}
       // Each part selects itself (header / description -> table, row -> column / group); the node only keeps the canvas from panning.
       onPointerDown={(e) => e.stopPropagation()}
-      onDoubleClick={() => openDetail(table.id)}
-      className={`absolute overflow-hidden rounded-md shadow-md ${tableSelected ? "ring-2 ring-blue-500" : partId ? "ring-2 ring-blue-300" : inScenario ? "ring-4 ring-emerald-500" : "ring-1 ring-slate-300"} ${stepFocused ? "outline outline-4 outline-offset-4 outline-amber-400" : ""}`}
+      onPointerDownCapture={(e) => {
+        cancelDeselect();
+        const plain = e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
+        press.current = plain ? { before: JSON.stringify(useEditor.getState().selection), x: e.clientX, y: e.clientY } : null;
+      }}
+      onClick={(e) => {
+        const p = press.current;
+        press.current = null;
+        if (e.detail >= 2) return cancelDeselect(); // second click of a double-click: keep the selection
+        if (!p || Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) > 3) return; // a drag, not a click
+        if ((e.target as HTMLElement).closest("[data-no-deselect], button, input, textarea, select")) return;
+        // The press did not change the selection, so the clicked thing was already selected: toggle it off.
+        if (JSON.stringify(useEditor.getState().selection) === p.before && p.before !== "null") {
+          pendingDeselect = setTimeout(() => { pendingDeselect = undefined; select(null); }, DESELECT_DELAY);
+        }
+      }}
+      onDoubleClick={() => { cancelDeselect(); openDetail(table.id); }}
+      className={`absolute overflow-hidden rounded-md shadow-md ${tableSelected ? "" : partId ? "ring-2 ring-blue-300" : inScenario ? "ring-4 ring-emerald-500" : "ring-1 ring-slate-300"} ${stepFocused ? "outline outline-4 outline-offset-4 outline-amber-400" : ""}`}
       style={{ left: table.x, top: table.y, width: layout.width, height: layout.height, opacity: dimmed ? 0.25 : 1,
+        // Selected: a thick border in the table's own colour with a soft glow of the same colour around it.
         // Spotlight: a huge spread shadow darkens the rest of the canvas behind the focused table, plus a lift shadow.
-        boxShadow: stepFocused ? `0 0 0 50000px ${SPOTLIGHT}, 0 24px 48px -12px rgba(15, 23, 42, 0.6)` : undefined,
+        boxShadow: [
+          tableSelected && selectedGlow(table.color),
+          stepFocused && `0 0 0 50000px ${SPOTLIGHT}, 0 24px 48px -12px rgba(15, 23, 42, 0.6)`,
+        ].filter(Boolean).join(", ") || undefined,
         zIndex: tableSelected || partId ? 10 : stepFocused ? 5 : q || scenarioTables ? (dimmed ? 0 : 1) : undefined }}
     >
       <TableCard
@@ -92,6 +127,7 @@ export function TableNode({ table }: { table: TableModel }) {
         <div
           key={side}
           title="Drag to set a fixed width"
+          data-no-deselect
           onDoubleClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
             e.stopPropagation();

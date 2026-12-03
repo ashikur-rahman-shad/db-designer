@@ -67,7 +67,7 @@ export function TransposedGrid({ columns, rows, firstRowNo = 1, label = (c) => c
           <tr key={j} className="group odd:bg-white even:bg-slate-50 hover:bg-blue-50">
             {/* Long names wrap at their separators; values wrap too (each value column stays readable, not too wide).
                 The names get their own, darker shade (opaque: the values scroll underneath this sticky column). */}
-            <th scope="row" className="sticky left-0 border-b border-r border-slate-300 bg-slate-100 px-1.5 py-1 align-top font-semibold text-slate-700 group-even:bg-[#e8edf3] group-hover:bg-blue-100">
+            <th scope="row" className="sticky left-0 border-b border-r border-slate-300 bg-slate-100 px-1.5 py-1 align-top font-semibold text-slate-700 group-even:bg-[var(--zebra)] group-hover:bg-blue-100">
               <div className="max-w-36" title={label(c) !== c ? c : undefined}>{smartBreak(label(c))}</div>
             </th>
             {rows.map((r, i) => <td key={i} className="border-b border-r border-slate-100 px-1.5 py-1 align-top last:border-r-0"><div className="min-w-12 max-w-56"><WrapCell v={r[j]} /></div></td>)}

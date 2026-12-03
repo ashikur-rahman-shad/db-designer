@@ -1,4 +1,4 @@
-import type { FolderNode } from "@/domain/folderTree";
+import type { FolderNode, TreeEntry } from "@/domain/folderTree";
 import type { DesignSummary } from "@/domain/types";
 import type { MenuEntry } from "../../molecules/MenuDropdown";
 
@@ -6,12 +6,16 @@ import type { MenuEntry } from "../../molecules/MenuDropdown";
 export interface HomeActions {
   /** Show a folder in the main area (null = top level). */
   openFolder: (folderId: string | null) => void;
+  /** Open a design in the editor. */
+  openDesign: (designId: string) => void;
   /** Expand / collapse a folder in the trees. */
   toggle: (folderId: string) => void;
   newDesign: (folderId: string | null) => void;
   newFolder: (parentId: string | null) => void;
   folderMenu: (node: FolderNode) => MenuEntry[];
   designMenu: (d: DesignSummary) => MenuEntry[];
+  /** A folder's contents in display order (folders first, or mixed — the "Folders first" option and the sort). */
+  arrange: (folders: FolderNode[], designs: DesignSummary[]) => TreeEntry[];
   /** Open a context menu at a screen point. */
   showMenu: (at: { x: number; y: number }, entries: MenuEntry[]) => void;
 }

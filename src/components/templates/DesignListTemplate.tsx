@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   allDesigns, allFolderNodes, buildFolderTree, countDesigns, filterFolderTree, findFolderNode, folderAncestors, folderPath,
-  isWithin, sortDesigns, type DesignSort, type FolderNode,
+  isWithin, orderEntries, sortDesigns, type DesignSort, type FolderNode, type TreeEntry,
 } from "@/domain/folderTree";
 import type { DesignMeta, DesignSummary, Folder, FolderTreeData } from "@/domain/types";
 import { normalizeViewOptions, type ViewOptions } from "@/domain/viewOptions";
@@ -11,6 +11,7 @@ import { DEFAULT_HOME_PREFS, loadHomePrefs, saveHomePrefs, SIDEBAR_MAX, SIDEBAR_
 import { saveViewOptions } from "@/lib/viewOptionsApi";
 import { Button } from "../atoms/Button";
 import { SelectInput } from "../atoms/SelectInput";
+import { TextArea } from "../atoms/TextArea";
 import { TextInput } from "../atoms/TextInput";
 import { DesignMetaForm } from "../molecules/DesignMetaForm";
 import { Field } from "../molecules/Field";
@@ -82,6 +83,7 @@ export function DesignListTemplate({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [form, setForm] = useState<DesignMeta>(EMPTY);
   const [folderName, setFolderName] = useState("");
+  const [folderDescription, setFolderDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[] } | null>(null);
@@ -142,7 +144,7 @@ export function DesignListTemplate({
     const q = query.trim().toLowerCase();
     const hit = (s: string) => s.toLowerCase().includes(q);
     const where = (folderId: string | null) => (folderId ? folderPath(folders, folderId) : "All designs");
-    const fs = allFolderNodes(node).filter((n) => hit(n.folder.name));
+    const fs = allFolderNodes(node).filter((n) => hit(n.folder.name) || hit(n.folder.description));
     const ds = sortDesigns(allDesigns(node).filter((d) => hit(d.name) || hit(d.shortDescription)), prefs.sort);
     return {
       folders: fs,
@@ -152,17 +154,23 @@ export function DesignListTemplate({
   }, [searching, query, node, folders, placements, prefs.sort]);
   const treeItems = useMemo(() => filterFolderTree({ folders: node.folders, designs: node.designs }, query), [node, query]);
 
+  /** Display order of a folder's contents, used by every view: folders first, or mixed in the sort order. */
+  const arrange = useCallback(
+    (fs: FolderNode[], ds: DesignSummary[]): TreeEntry[] => orderEntries(fs, ds, prefs.sort, prefs.foldersFirst),
+    [prefs.sort, prefs.foldersFirst],
+  );
+
   /** Visible item order of the main view and of the explorer, for Shift+click ranges and Select all. */
   const orders = useMemo(() => {
-    const flat = (fs: FolderNode[], ds: DesignSummary[], open: (id: string) => boolean): ItemKey[] => [
-      ...fs.flatMap((n) => [`folder:${n.folder.id}`, ...(open(n.folder.id) ? flat(n.folders, n.designs, open) : [])]),
-      ...ds.map((d) => `design:${d.id}`),
-    ];
+    const flat = (fs: FolderNode[], ds: DesignSummary[], open: (id: string) => boolean): ItemKey[] =>
+      arrange(fs, ds).flatMap((e) => e.kind === "design"
+        ? [`design:${e.design.id}`]
+        : [`folder:${e.node.folder.id}`, ...(open(e.node.folder.id) ? flat(e.node.folders, e.node.designs, open) : [])]);
     const main = prefs.layout === "tree"
       ? flat(treeItems.folders, treeItems.designs, (id) => searching || !collapsed.has(id))
-      : [...items.folders.map((n) => `folder:${n.folder.id}`), ...items.designs.map((d) => `design:${d.id}`)];
+      : flat(items.folders, items.designs, () => false);
     return { main, side: flat(tree.folders, tree.designs, (id) => !collapsed.has(id)) };
-  }, [prefs.layout, treeItems, items, tree, collapsed, searching]);
+  }, [arrange, prefs.layout, treeItems, items, tree, collapsed, searching]);
 
   // Forget selected items that no longer exist (deleted elsewhere, or by a bulk action).
   useEffect(() => {
@@ -208,8 +216,8 @@ export function DesignListTemplate({
     setForm({ name: d.name, shortDescription: d.shortDescription, longDescription: d.longDescription });
     setDialog({ kind: "edit", design: d });
   };
-  const openNewFolder = (parentId: string | null) => { setFolderName(""); setDialog({ kind: "newFolder", parentId }); };
-  const openRenameFolder = (folder: Folder) => { setFolderName(folder.name); setDialog({ kind: "renameFolder", folder }); };
+  const openNewFolder = (parentId: string | null) => { setFolderName(""); setFolderDescription(""); setDialog({ kind: "newFolder", parentId }); };
+  const openRenameFolder = (folder: Folder) => { setFolderName(folder.name); setFolderDescription(folder.description); setDialog({ kind: "renameFolder", folder }); };
 
   const save = () => run("save the design", async () => {
     if (dialog?.kind === "new") {
@@ -224,10 +232,10 @@ export function DesignListTemplate({
 
   const saveFolder = () => run("save the folder", async () => {
     if (dialog?.kind === "newFolder") {
-      ok(await fetch("/api/folders", json("POST", { name: folderName, parentId: dialog.parentId })));
+      ok(await fetch("/api/folders", json("POST", { name: folderName, description: folderDescription, parentId: dialog.parentId })));
       reveal(dialog.parentId);
     } else if (dialog?.kind === "renameFolder") {
-      ok(await fetch(`/api/folders/${dialog.folder.id}`, json("PATCH", { name: folderName })));
+      ok(await fetch(`/api/folders/${dialog.folder.id}`, json("PATCH", { name: folderName, description: folderDescription })));
     }
     setDialog(null);
     await refresh();
@@ -317,17 +325,19 @@ export function DesignListTemplate({
 
   const actions: HomeActions = {
     openFolder,
+    openDesign: (id) => router.push(`/designs/${id}`),
     toggle,
     newDesign: openNew,
     newFolder: openNewFolder,
     showMenu: (at, entries) => setMenu({ ...at, entries }),
+    arrange,
     folderMenu: (n) => inSelection({ kind: "folder", id: n.folder.id }) ? selectionMenu() : [
       { label: "Open", onClick: () => openFolder(n.folder.id) },
       { type: "separator" },
       { label: "New design here…", onClick: () => openNew(n.folder.id) },
       { label: "New folder here…", onClick: () => openNewFolder(n.folder.id) },
       { type: "separator" },
-      { label: "Rename…", onClick: () => openRenameFolder(n.folder) },
+      { label: "Edit name & description…", onClick: () => openRenameFolder(n.folder) },
       { label: "Move to…", onClick: () => setDialog({ kind: "moveFolder", folder: n.folder }) },
       { type: "separator" },
       { label: "Delete folder…", onClick: () => removeFolder(n) },
@@ -352,10 +362,14 @@ export function DesignListTemplate({
     ...(orders.main.length ? [{ label: "Select all", onClick: () => selectAll() }] : []),
     { type: "separator" },
     { type: "submenu", label: "View", items: LAYOUTS.map((l) => ({ label: l.label, checked: prefs.layout === l.id, onClick: () => updatePrefs({ layout: l.id }) })) },
-    { type: "submenu", label: "Sort by", items: SORTS.map((o) => ({ label: o.label, checked: prefs.sort === o.id, onClick: () => updatePrefs({ sort: o.id }) })) },
+    { type: "submenu", label: "Sort by", items: [
+      ...SORTS.map((o): MenuEntry => ({ label: o.label, checked: prefs.sort === o.id, onClick: () => updatePrefs({ sort: o.id }) })),
+      { type: "separator" },
+      { label: "Folders first", checked: prefs.foldersFirst, onClick: () => updatePrefs({ foldersFirst: !prefs.foldersFirst }) },
+    ] },
     ...(current ? [
       { type: "separator" as const },
-      { label: "Rename this folder…", onClick: () => { const f = folders.find((x) => x.id === current); if (f) openRenameFolder(f); } },
+      { label: "Edit this folder…", onClick: () => { const f = folders.find((x) => x.id === current); if (f) openRenameFolder(f); } },
     ] : []),
   ];
 
@@ -407,7 +421,8 @@ export function DesignListTemplate({
 
   const isEmpty = designs.length === 0 && folders.length === 0;
   const path = folderAncestors(folders, current);
-  const title = path.length ? path[path.length - 1].name : "All designs";
+  const currentFolder = path.length ? path[path.length - 1] : null;
+  const title = currentFolder ? currentFolder.name : "All designs";
   const shown = prefs.layout === "tree" ? treeItems : items;
   const nothingHere = shown.folders.length === 0 && shown.designs.length === 0;
 
@@ -469,10 +484,15 @@ export function DesignListTemplate({
               {path.length > 0 && <Breadcrumbs path={path} onOpen={openFolder} />}
             </div>
             <div className="mb-4 flex flex-wrap items-center gap-3">
-              <h1 className="flex min-w-0 items-center gap-2 text-2xl font-bold">
-                {current && <FolderIcon className="h-6 w-6" />}
-                <span className="truncate">{title}</span>
-              </h1>
+              <div className="min-w-0">
+                <h1 className="flex min-w-0 items-center gap-2 text-2xl font-bold">
+                  {current && <FolderIcon className="h-6 w-6" />}
+                  <span className="truncate">{title}</span>
+                </h1>
+                {currentFolder?.description && (
+                  <p className="mt-0.5 line-clamp-2 max-w-2xl whitespace-pre-line text-sm text-slate-500" title={currentFolder.description}>{currentFolder.description}</p>
+                )}
+              </div>
               <div className="ml-auto flex flex-wrap gap-2">
                 <Button onClick={() => openNewFolder(current)}>+ New folder</Button>
                 <Button onClick={() => setDialog({ kind: "import", folderId: current })}>Import SQL / JSON</Button>
@@ -495,6 +515,18 @@ export function DesignListTemplate({
                   <SelectInput value={prefs.sort} onChange={(e) => updatePrefs({ sort: e.target.value as DesignSort })} className="w-auto">
                     {SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                   </SelectInput>
+                </label>
+                <label
+                  className="flex cursor-pointer select-none items-center gap-1.5 text-xs text-slate-600"
+                  title="On: folders are listed before designs. Off: folders and designs are sorted together."
+                >
+                  <input
+                    type="checkbox"
+                    checked={prefs.foldersFirst}
+                    onChange={(e) => updatePrefs({ foldersFirst: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-blue-600"
+                  />
+                  Folders first
                 </label>
                 {prefs.layout === "tree" && folders.length > 0 && (
                   <>
@@ -540,7 +572,7 @@ export function DesignListTemplate({
                   </EmptyHint>
                 )
               ) : prefs.layout === "grid" ? (
-                <GridView items={items} actions={actions} />
+                <GridView items={items} actions={actions} foldersFirst={prefs.foldersFirst} />
               ) : prefs.layout === "list" ? (
                 <ListView items={items} sort={prefs.sort} onSort={(sort) => updatePrefs({ sort })} actions={actions} />
               ) : (
@@ -570,7 +602,7 @@ export function DesignListTemplate({
 
     {(dialog?.kind === "newFolder" || dialog?.kind === "renameFolder") && (
       <Modal
-        title={dialog.kind === "newFolder" ? "New folder" : "Rename folder"}
+        title={dialog.kind === "newFolder" ? "New folder" : "Edit folder"}
         onClose={() => setDialog(null)}
         footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary" disabled={busy || !folderName.trim()} onClick={saveFolder}>{dialog.kind === "newFolder" ? "Create" : "Save"}</Button></>}
       >
@@ -581,6 +613,9 @@ export function DesignListTemplate({
           </p>
           <Field label="Folder name">
             <TextInput value={folderName} autoFocus onChange={(e) => setFolderName(e.target.value)} placeholder="e.g. Banking" />
+          </Field>
+          <Field label="Description (optional)">
+            <TextArea rows={3} value={folderDescription} onChange={(e) => setFolderDescription(e.target.value)} placeholder="What this folder holds" />
           </Field>
         </form>
       </Modal>
@@ -698,7 +733,7 @@ function LayoutSwitch({ value, onChange }: { value: HomeLayout; onChange: (l: Ho
           aria-checked={value === l.id}
           onClick={() => onChange(l.id)}
           title={`${l.label} view`}
-          className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium ${value === l.id ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+          className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium ${value === l.id ? "bg-slate-800 text-white dark:bg-slate-300" : "text-slate-600 hover:bg-slate-100"}`}
         >
           <UiIcon name={l.id} className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{l.label}</span>

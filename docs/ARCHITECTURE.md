@@ -46,7 +46,8 @@ SQLite tables:
 - `designs(id, name, short_description, long_description, data JSON, created_at, updated_at)` – the **latest edit state**; autosave overwrites it.
   Design content only: it knows nothing about folders.
 - **Folder tree** (home page), kept apart from the designs and referring to them by id (`server/folderRepository.ts`, never touches `designs`):
-  - `folders(id, name, parent_id → folders ON DELETE SET NULL, created_at, updated_at)` – virtual folders (parent NULL = top level).
+  - `folders(id, name, parent_id → folders ON DELETE SET NULL, created_at, updated_at, description)` – virtual folders (parent NULL = top
+    level). `description` was added later (`migrate()` adds the column, default '').
   - `folder_items(design_id PK → designs ON DELETE CASCADE, folder_id → folders ON DELETE CASCADE, updated_at)` – places a design in a
     folder; no row = top level. Moving a design between folders only upserts / deletes its `folder_items` row.
   - Folder moves refuse cycles; deleting a folder re-parents its sub-folders and items to its parent in one transaction.
@@ -54,7 +55,7 @@ SQLite tables:
     (`designs.db.before-folder-items-<time>.bak`), placements copied to `folder_items`, and `designs` rebuilt without the column
     (foreign keys off during the swap so `design_versions` is not cascaded; row count and `foreign_key_check` verified).
   - API: `GET /api/folders` → `{ folders, placements: { designId: folderId } }`, `POST /api/folders` (`{ name, parentId }`),
-    `PATCH /api/folders/:id` (`{ name?, parentId? }`), `DELETE /api/folders/:id`, `PUT /api/folders/placements/:designId` (`{ folderId }`).
+    `PATCH /api/folders/:id` (`{ name?, description?, parentId? }`), `DELETE /api/folders/:id`, `PUT /api/folders/placements/:designId` (`{ folderId }`).
     `POST /api/designs` accepts `folderId` (placed after creation); duplicating places the copy next to the original.
   - Tree building, filtering, sorting and cycle checks are pure helpers in `domain/folderTree.ts`. The home UI is `templates/DesignListTemplate.tsx`
     with `organisms/home/` (FolderSidebar, Breadcrumbs, Grid/List/TreeView, MoveToFolderModal; `homeDnd.tsx` = one shared drag-and-drop
@@ -171,3 +172,12 @@ are dropped, so user-entered text cannot inject markup. Each rendered block is w
 
 ## Testing
 `npm test` (Vitest): versions (numbering, immutability, restore, cascade) against a temp SQLite file, SQL round trip (groups, descriptions, flags, FKs, header), plain SQL import, routing is orthogonal and on grid.
+
+## Theme (light / dark)
+- `lib/themeBoot.ts` (server-safe constants + `THEME_BOOT_SCRIPT`, inlined in `<head>` by `app/layout.tsx`) sets `<html class="dark">`
+  and `color-scheme` from the `dbd_theme` cookie before paint; `lib/theme.ts` (`useTheme`) changes it at runtime (cookie, live OS
+  changes for "system", BroadcastChannel to other tabs); `lib/themeMenu.ts` is the shared Theme submenu.
+- `globals.css` implements dark mode by **remapping Tailwind's colour variables** under `html.dark` (white/slate-50…200 → dark
+  surfaces, slate-400…950 → light text, light tints of accent colours → dark tints, their deep shades → light), plus a few targeted
+  class overrides (`text-white`, `text-blue-600/700`, …). Use `dark:` (custom variant on `.dark`) only for real exceptions
+  (modal backdrop, dark chips). Canvas inline colours use CSS variables (`--paper`, `--grid-minor/major`, `--label-*`, `--zebra`).

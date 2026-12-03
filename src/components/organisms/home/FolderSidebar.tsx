@@ -68,8 +68,9 @@ function Branch({
 }: { folders: FolderNode[]; designs: DesignSummary[]; depth: number; current: string | null; collapsed: ReadonlySet<string>; actions: HomeActions }) {
   return (
     <>
-      {folders.map((n) => <FolderItem key={n.folder.id} node={n} depth={depth} current={current} collapsed={collapsed} actions={actions} />)}
-      {designs.map((d) => <DesignItem key={d.id} design={d} depth={depth} actions={actions} />)}
+      {actions.arrange(folders, designs).map((e) => e.kind === "folder"
+        ? <FolderItem key={`f:${e.node.folder.id}`} node={e.node} depth={depth} current={current} collapsed={collapsed} actions={actions} />
+        : <DesignItem key={`d:${e.design.id}`} design={e.design} depth={depth} actions={actions} />)}
     </>
   );
 }
@@ -81,7 +82,8 @@ function FolderItem({
   const open = !collapsed.has(folder.id);
   const drop = useDropTarget(folder.id, "side");
   const isCurrent = current === folder.id;
-  const sel = useSelectable({ kind: "folder", id: folder.id }, "side");
+  // Double-click shows the folder in the main area (and unfolds it); a click only selects.
+  const sel = useSelectable({ kind: "folder", id: folder.id }, "side", () => { actions.openFolder(folder.id); if (!open) actions.toggle(folder.id); });
   const hasChildren = node.folders.length > 0 || node.designs.length > 0;
   return (
     <div role="treeitem" aria-expanded={open} aria-selected={sel.selected} {...drop.props}>
@@ -92,8 +94,7 @@ function FolderItem({
           drop.over ? "bg-blue-200/70" : sel.selected ? "bg-blue-100 text-blue-950 ring-1 ring-inset ring-blue-400" : isCurrent ? "bg-slate-200 font-medium text-slate-900" : "hover:bg-slate-200/60"
         }`}
         style={{ paddingLeft: depth * INDENT + 4 }}
-        onClick={() => { actions.openFolder(folder.id); if (!open) actions.toggle(folder.id); }}
-        title={folder.name}
+        title={folder.description ? `${folder.name} — ${folder.description}` : folder.name}
       >
         <button
           type="button"
@@ -127,7 +128,7 @@ function FolderItem({
 }
 
 function DesignItem({ design: d, depth, actions }: { design: DesignSummary; depth: number; actions: HomeActions }) {
-  const sel = useSelectable({ kind: "design", id: d.id }, "side");
+  const sel = useSelectable({ kind: "design", id: d.id }, "side", () => actions.openDesign(d.id));
   return (
     <Link
       href={`/designs/${d.id}`}

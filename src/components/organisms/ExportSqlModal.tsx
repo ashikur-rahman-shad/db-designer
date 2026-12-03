@@ -114,7 +114,7 @@ export function ExportSqlModal({ onClose, tableId }: { onClose: () => void; tabl
             Descriptions are plain <code>--</code> comments (on the column's line for columns) and groups use <code>-- @group</code>; this tool imports them again. Turn it all off for a plain script.
           </p>
         </div>
-        <pre aria-label={`${dialect.label} script`} className="mono scroll-thin max-h-[60vh] min-w-0 overflow-auto whitespace-pre rounded bg-slate-900 p-3 text-xs text-slate-100">{sql}</pre>
+        <pre aria-label={`${dialect.label} script`} className="mono scroll-thin max-h-[60vh] min-w-0 overflow-auto whitespace-pre rounded bg-slate-900 p-3 text-xs text-slate-100 dark:bg-slate-50 dark:text-slate-800">{sql}</pre>
       </div>
     </Modal>
   );

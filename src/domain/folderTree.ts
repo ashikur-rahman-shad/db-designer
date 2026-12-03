@@ -72,7 +72,7 @@ export function countDesigns(node: FolderNode): number {
 
 /**
  * Keeps designs whose name or short description contains `query` (case-insensitive), the folders leading to them,
- * and folders whose own name matches (with everything in them). An empty query returns the tree unchanged.
+ * and folders whose own name or description matches (with everything in them). An empty query returns the tree unchanged.
  */
 export function filterFolderTree(tree: FolderTree, query: string): FolderTree {
   const q = query.trim().toLowerCase();
@@ -81,7 +81,7 @@ export function filterFolderTree(tree: FolderTree, query: string): FolderTree {
   const designs = (list: DesignSummary[]) => list.filter((d) => hit(d.name) || hit(d.shortDescription));
   const folders = (list: FolderNode[]): FolderNode[] =>
     list.flatMap((n) => {
-      if (hit(n.folder.name)) return [n];
+      if (hit(n.folder.name) || hit(n.folder.description)) return [n];
       const sub = { folder: n.folder, folders: folders(n.folders), designs: designs(n.designs) };
       return sub.folders.length || sub.designs.length ? [sub] : [];
     });
@@ -134,4 +134,33 @@ export function sortDesigns(list: DesignSummary[], sort: DesignSort): DesignSumm
   else if (sort === "created") out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   else out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return out;
+}
+
+/** One row / card of a folder's contents. */
+export type TreeEntry = { kind: "folder"; node: FolderNode } | { kind: "design"; design: DesignSummary };
+
+/**
+ * The order to show a folder's contents in. With `foldersFirst`, folders (by name) come before designs (in `sort`
+ * order). Otherwise both are mixed in one `sort` order: by name A→Z; or newest / largest first, where a folder's
+ * table count is the number of designs inside it.
+ */
+export function orderEntries(folders: FolderNode[], designs: DesignSummary[], sort: DesignSort, foldersFirst: boolean): TreeEntry[] {
+  const fs: TreeEntry[] = [...folders].sort((a, b) => byName(a.folder, b.folder)).map((node) => ({ kind: "folder", node }));
+  const ds: TreeEntry[] = sortDesigns(designs, sort).map((design) => ({ kind: "design", design }));
+  if (foldersFirst) return [...fs, ...ds];
+  const name = (e: TreeEntry) => (e.kind === "folder" ? e.node.folder.name : e.design.name);
+  const key = (e: TreeEntry): string | number => {
+    const x = e.kind === "folder" ? e.node.folder : e.design;
+    if (sort === "updated") return x.updatedAt;
+    if (sort === "created") return x.createdAt;
+    if (sort === "tables") return e.kind === "folder" ? countDesigns(e.node) : e.design.tableCount;
+    return "";
+  };
+  const cmpName = (a: TreeEntry, b: TreeEntry) => byName({ name: name(a) }, { name: name(b) });
+  return [...fs, ...ds].sort((a, b) => {
+    if (sort === "name") return cmpName(a, b);
+    const ka = key(a), kb = key(b);
+    const c = typeof ka === "number" ? (kb as number) - ka : String(kb).localeCompare(String(ka));
+    return c || cmpName(a, b);
+  });
 }

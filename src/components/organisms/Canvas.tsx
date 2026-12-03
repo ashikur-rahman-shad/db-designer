@@ -18,6 +18,8 @@ export function Canvas() {
   const showGrid = useEditor((s) => s.settings.showGrid);
   const view = useEditor((s) => s.view);
   const viewing = useEditor((s) => s.viewing);
+  // Spotlight: while a table (or a column / group in one) is selected, everything else on the canvas is dimmed.
+  const spotlight = useEditor((s) => s.selection?.type === "table" || s.selection?.type === "tables" || s.selection?.type === "column" || s.selection?.type === "group");
   const readOnly = useReadOnly();
   const { setView, select, selectTables, addTable } = useEditor.getState();
   // Selection rectangle (screen coordinates inside the canvas) and Space-to-pan.
@@ -142,8 +144,8 @@ export function Canvas() {
   const gridStyle = showGrid
     ? {
         backgroundImage: [
-          minor >= 6 ? "linear-gradient(to right, #e2e8f0 1px, transparent 1px), linear-gradient(to bottom, #e2e8f0 1px, transparent 1px)" : "",
-          "linear-gradient(to right, #cbd5e1 1px, transparent 1px), linear-gradient(to bottom, #cbd5e1 1px, transparent 1px)",
+          minor >= 6 ? "linear-gradient(to right, var(--grid-minor) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-minor) 1px, transparent 1px)" : "",
+          "linear-gradient(to right, var(--grid-major) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px)",
         ].filter(Boolean).join(","),
         backgroundSize: [minor >= 6 ? `${minor}px ${minor}px, ${minor}px ${minor}px` : "", `${major}px ${major}px, ${major}px ${major}px`].filter(Boolean).join(","),
         backgroundPosition: `${view.x}px ${view.y}px`,
@@ -154,6 +156,13 @@ export function Canvas() {
     <div ref={ref} data-canvas="" onPointerDown={onBgDown} className={`relative flex-1 touch-none overflow-hidden bg-slate-50 ${spaceDown ? "cursor-grab" : ""}`} style={gridStyle}>
       <div className="absolute left-0 top-0" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, transformOrigin: "0 0" }}>
         <RelationshipLayer toWorld={toWorld} />
+        {/* Dimming layer between the other tables (no z-index) and the selected ones (z-index 10). It ignores the pointer,
+            so clicks still reach the canvas and the dimmed tables. Huge in world units so it covers any pan / zoom. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute transition-[background-color] duration-200"
+          style={{ left: -100000, top: -100000, width: 200000, height: 200000, zIndex: 9, backgroundColor: spotlight ? "var(--spotlight)" : "transparent" }}
+        />
         {tables.map((t) => <TableNode key={t.id} table={t} />)}
         {/* The selected line's label and adjusting dot are drawn above everything, tables included, so they can always be grabbed. */}
         <RelationshipLayer toWorld={toWorld} layer="over" />

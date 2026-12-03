@@ -24,9 +24,12 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 - **Main area**: path (breadcrumbs) and title of the current folder, then a white **documents region** (fills the remaining
   height) holding its contents. Right-click its empty space for *New design*, *New folder*, *Import SQL / JSON* (all into
   the current folder), *View* (layout), *Sort by* and, inside a folder, *Rename this folder*. Contents use one of three **layouts** —
-  **Grid** (folder cards, then design cards), **List** (a details table: Name, Description, Tables, Updated; headers sort),
+  **Grid** (same-sized cards; with *Folders first* the designs start on a new row after the folders; a folder card shows its
+  description, or a preview of what it holds), **List** (a details table: Name, Description, Tables, Updated; headers sort),
   **Tree** (the current folder as an expandable tree). Switch with the Grid / List / Tree buttons or the *View* menu.
-- **Sort** designs by last updated, name, table count or date created (folders always sort by name, first).
+- **Sort** by last updated, name, table count or date created. **Folders first** (on by default; toolbar checkbox or right-click →
+  Sort by): folders (by name) before designs. Off: folders and designs are mixed in one sort order (A folder, b design, C folder;
+  for table count a folder counts the designs inside it). Applies to every layout and the explorer.
 - **Search** finds designs (name or short description) and folders (name) anywhere below the current folder; Grid / List
   show each match's location, Tree shows the matches with the folders leading to them.
 - New design / New folder / Import create the item **in the current folder** (or the folder whose menu was used).
@@ -36,6 +39,9 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   (top level) or empty space in the documents region (the current folder), or with *Move to…*. A folder can never be moved into itself
   or one of its sub-folders. The folder tree is stored separately from the designs and only references them by id, so moving a
   design between folders never changes the design (not its content, not its *updated* time).
+- **Home page items** (cards, rows, explorer entries): a click only selects (clicking the only selected item again deselects it);
+  **double-click opens** (folder → shown in the main area, design → editor). The *Open* buttons, ⋯ menus and chevrons act on a
+  single click, and Enter on a focused item still opens it. In Tree view the chevron folds a folder.
 - **Multi-select** (main area in every layout, and the explorer): **Ctrl+click** (Windows/Linux) or **⌘+click** (Mac) toggles
   an item (on a Mac, Ctrl+click adds an unselected item; on a selected item it is the system right-click and opens the selection menu), **Shift+click** selects a range in the visible order, a plain click clears the selection and opens as usual.
   The **Select** button turns on checkboxes (a plain click then toggles). Keyboard: **Esc** clears, **Ctrl/⌘+A** selects
@@ -43,9 +49,16 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   with *Move to…*, *Delete…*, *Select all*, *Clear*; right-clicking (or ⋯ on) a selected item acts on the whole selection, and dragging a
   selected item — by the card / row or by its name — drags them all (the drag image shows "N items"). Bulk delete removes the selected designs permanently; for selected folders only the folder is
   removed (unselected contents move up a level).
+- Folders have an optional **description** (New folder / *Edit name & description…*). It shows under the folder title, on
+  folder cards and rows (list: Description column; tree: after the name; explorer: tooltip) and is matched by search.
 - **Deleting a folder never deletes designs**: its designs and sub-folders move up to its parent.
 - Layout, sort, explorer visibility / width, current folder and folded folders are remembered **per browser** (localStorage
   `dbd.home.prefs`, `lib/homePrefs.ts`), not in the database.
+
+### Theme
+- **Light**, **Dark** or **System** (follows the OS, live), chosen from *View → Theme* (home page and editor) or *Settings → Theme*
+  (home page). It applies to every page of the app, is remembered per browser (cookie `dbd_theme`, default Light), is set before the
+  first paint (no flash) and is shared by open tabs. Exports (SVG, PNG, print / PDF, draw.io) always use the light colours.
 
 ### Home page menu and settings
 - The home page has a top menu with only what applies without an open design: **File** (New design, New folder, Import SQL / JSON),
@@ -123,6 +136,13 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 - **Ctrl/⌘+click** a table to add it to / remove it from the selection. **Ctrl/⌘+A** selects every table (not while typing in a field or
   with a dialog open). **Dragging on empty canvas** draws a selection rectangle that selects the tables it touches
   (Ctrl/⌘/Shift while starting it adds to the current selection). Panning is Space + drag, middle-mouse drag, or the wheel.
+- A **selected table** gets a thick border in its own table colour with a soft outward glow of the same colour (every table of a
+  multi-selection). Selecting a column or group inside a table keeps the lighter outline.
+- **Click to select, click again to deselect, double-click to open** (canvas: a table, or a column / group in it; double-click
+  opens the table view). The deselect waits a moment, so the first click of a double-click never drops the selection; a drag, a
+  Ctrl/⌘/Shift click, the group chevron and the resize handles never deselect.
+- **Spotlight:** while a table (or a column / group in one) is selected, the rest of the canvas — other tables, lines, grid — is
+  dimmed (fades in / out). The dimming ignores the pointer: other tables can still be clicked, and clicking empty canvas deselects.
 - Dragging any selected table moves **all** selected tables together (one change; lines follow). A plain click on one table of a
   selection selects just that table.
 - With several tables selected the Properties panel shows only what they share: **color** and **table group** (a "mixed" state when
@@ -199,8 +219,7 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   lists the scenarios and has *+ Scenario* and *+ Group*.
 
 ### Views
-- **View toggle button** in the top bar (editor and home page): one button whose label shows the active view — **Full view** or
-  **Logical view** — and which switches to the other view when clicked. The View menu entries remain.
+- Full / logical view is switched from the **View** menu (there is no toggle button in the top bar).
 - **The logical view automatically hides column groups** (columns shown flat, collapse state ignored), exactly like *Hide groups*; the
   *Hide groups* menu item shows as checked and disabled while in logical view. The table view still shows groups.
 - **Hide groups** (a remembered view option, also on the home page): the diagram shows every column as if column groups did not

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* `dark:` utilities apply under <html class="dark"> (set by the theme boot script), not just by OS preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --bg: #f1f5f9;
   --panel: #ffffff;
@@ -7,7 +10,113 @@
   --text: #0f172a;
   --muted: #64748b;
   --accent: #2563eb;
+  /* Canvas colours that are not Tailwind classes (inline styles / SVG). */
+  --paper: #ffffff;          /* what table tints mix into, relationship label fill */
+  --grid-minor: #e2e8f0;
+  --grid-major: #cbd5e1;
+  --label-text: #334155;
+  --label-selected-bg: #dbeafe;
+  --label-selected-text: #1d4ed8;
+  --label-hover-bg: #eff6ff;
+  --zebra: #e8edf3;
+  --spotlight: rgba(15, 23, 42, 0.32); /* dims the canvas around the selected table(s) */
 }
+
+/*
+ * Dark theme. Instead of a dark: variant on every class, the Tailwind palette is remapped: surfaces (white, slate-50…200)
+ * become dark, text shades (slate-400…950) become light, and the light tints of the accent colours become dark tints
+ * while their deep shades (used for text) become light. Mid shades (500/600, e.g. primary buttons) stay. A few classes
+ * that would clash under the remap get targeted overrides below; components only need `dark:` for real exceptions.
+ * Exports (SVG, PNG, print, draw.io) use their own fixed colours and stay light.
+ */
+html.dark {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --panel: #151d2c;
+  --border: #2b3647;
+  --text: #e2e8f0;
+  --muted: #94a0b2;
+  --accent: #60a5fa;
+  --paper: #151d2c;
+  --grid-minor: #1c2535;
+  --grid-major: #27324a;
+  --label-text: #cbd3de;
+  --label-selected-bg: #1a3260;
+  --label-selected-text: #bfdbfe;
+  --label-hover-bg: #142544;
+  --zebra: #1a2332;
+  --spotlight: rgba(0, 0, 0, 0.55);
+
+  --color-white: #151d2c;
+  --color-black: #000;
+  --color-slate-50: #111827;
+  --color-slate-100: #1d2636;
+  --color-slate-200: #2b3647;
+  --color-slate-300: #3b475a;
+  --color-slate-400: #7b8799;
+  --color-slate-500: #94a0b2;
+  --color-slate-600: #b4bfcd;
+  --color-slate-700: #cbd3de;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+  --color-slate-950: #f8fafc;
+
+  --color-blue-50: #142544;
+  --color-blue-100: #1a3260;
+  --color-blue-200: #1e3f7a;
+  --color-blue-300: #2f5aa6;
+  --color-blue-800: #bfdbfe;
+  --color-blue-900: #dbeafe;
+  --color-blue-950: #eff6ff;
+
+  --color-red-50: #2a1416;
+  --color-red-100: #3b1a1d;
+  --color-red-200: #5a2328;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-red-900: #fee2e2;
+
+  --color-amber-50: #2a2111;
+  --color-amber-100: #3a2c12;
+  --color-amber-200: #5a4416;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+
+  --color-emerald-50: #0f2a22;
+  --color-emerald-100: #13372c;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+
+  --color-violet-50: #1e1733;
+  --color-violet-100: #2a1f47;
+  --color-violet-200: #3b2d66;
+  --color-violet-300: #6d5bb0;
+  --color-violet-700: #c4b5fd;
+  --color-violet-900: #ede9fe;
+  --color-violet-950: #f5f3ff;
+
+  --color-indigo-100: #232a52;
+  --color-indigo-200: #2f3870;
+  --color-indigo-700: #a5b4fc;
+
+  --color-yellow-300: #a16207;
+}
+
+/* Text in shades that stay as-is for backgrounds (blue-600/700 buttons) but are too dark as text on dark surfaces. */
+html.dark .text-blue-600, html.dark .text-blue-700, html.dark .hover\:text-blue-700:hover, html.dark .hover\:text-blue-600:hover { color: #93c5fd; }
+html.dark .text-red-600 { color: #f87171; }
+html.dark .text-amber-600 { color: #fbbf24; }
+html.dark .text-emerald-600 { color: #34d399; }
+/* Solid buttons keep white text even though `white` is a dark surface colour in this theme. */
+html.dark .text-white { color: #fff; }
+html.dark .text-white\/50 { color: rgb(255 255 255 / 0.5); }
+html.dark .text-white\/60 { color: rgb(255 255 255 / 0.6); }
+html.dark .text-white\/80 { color: rgb(255 255 255 / 0.8); }
+html.dark .bg-black\/\[0\.04\] { background-color: rgb(255 255 255 / 0.04); }
+html.dark .bg-black\/\[0\.08\] { background-color: rgb(255 255 255 / 0.08); }
+html.dark .border-black\/\[0\.06\] { border-color: rgb(255 255 255 / 0.06); }
+html.dark .scroll-thin::-webkit-scrollbar-thumb { background: #3b475a; }
 
 html, body { height: 100%; }
 body {
@@ -37,3 +146,12 @@ body {
 .md-preview th { background: #f8fafc; font-weight: 600; }
 .md-preview tbody tr:nth-child(even) { background: #fafcff; }
 .md-preview em { color: #64748b; }
+
+/* Data dictionary preview in the dark theme. */
+html.dark .md-preview { color: #e2e8f0; }
+html.dark .md-preview h4, html.dark .md-preview blockquote { color: #b4bfcd; }
+html.dark .md-preview blockquote { border-left-color: #3b475a; }
+html.dark .md-preview code { background: #1d2636; }
+html.dark .md-preview th { background: #1d2636; }
+html.dark .md-preview tbody tr:nth-child(even) { background: #182131; }
+html.dark .md-preview em { color: #94a0b2; }

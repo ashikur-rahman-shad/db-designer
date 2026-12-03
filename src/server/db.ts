@@ -4,7 +4,7 @@ import path from "node:path";
 import { designDbPath } from "./paths";
 
 /** Bump when the schema below gains tables. A cached connection (dev hot reload) re-applies it automatically. */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const globalForDb = globalThis as unknown as { __dbd?: Database.Database; __dbdSchema?: number };
 
 /** Columns of \`designs\`. The table holds design content only; where a design sits in the folder tree is in \`folder_items\`. */
@@ -49,7 +49,8 @@ const SCHEMA = `
       name TEXT NOT NULL,
       parent_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS folder_items (
       design_id TEXT PRIMARY KEY REFERENCES designs(id) ON DELETE CASCADE,
@@ -59,12 +60,20 @@ const SCHEMA = `
     CREATE INDEX IF NOT EXISTS folder_items_by_folder ON folder_items(folder_id);
   `;
 
+/** Schema upgrades for existing databases. Each step is idempotent. */
+function migrate(db: Database.Database, file: string) {
+  // Folders gained a description (additive: existing folders get '').
+  const folderCols = (db.prepare("PRAGMA table_info(folders)").all() as { name: string }[]).map((c) => c.name);
+  if (!folderCols.includes("description")) db.exec("ALTER TABLE folders ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  migrateDesignFolderColumn(db, file);
+}
+
 /**
  * Upgrades databases from the short-lived layout where \`designs\` had a \`folder_id\` column: copies each placement
  * into \`folder_items\`, then rebuilds \`designs\` without that column (SQLite cannot drop a column that has a foreign
  * key). A backup copy of the whole database file is written next to it first. Idempotent.
  */
-function migrate(db: Database.Database, file: string) {
+function migrateDesignFolderColumn(db: Database.Database, file: string) {
   const cols = (db.prepare("PRAGMA table_info(designs)").all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes("folder_id")) return;
 

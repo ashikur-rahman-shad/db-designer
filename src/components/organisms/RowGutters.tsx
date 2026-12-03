@@ -268,7 +268,7 @@ export function RowGutters({ items, layout, scrollEl, editingId, onDone, onMove,
         </div>
       )}
       {drag && ghost && (
-        <div className="pointer-events-none fixed z-50 flex items-center gap-1.5 rounded-md bg-slate-800 px-2 py-1 text-xs text-white shadow-lg" style={{ left: ghost.x + 14, top: ghost.y + 10 }}>
+        <div className="pointer-events-none fixed z-50 flex items-center gap-1.5 rounded-md bg-slate-800 px-2 py-1 text-xs dark:bg-slate-300 text-white shadow-lg" style={{ left: ghost.x + 14, top: ghost.y + 10 }}>
           {GRIP}
           <span className="text-white/60">{drag.type === "group" ? "Group" : "Column"}</span>
           <span className="mono font-semibold">{drag.label || "(unnamed)"}</span>

@@ -247,6 +247,8 @@ export interface DesignSummary extends DesignMeta {
 export interface Folder {
   id: string;
   name: string;
+  /** Optional free text about what the folder holds ('' when none). */
+  description: string;
   /** null = top level. */
   parentId: string | null;
   createdAt: string;

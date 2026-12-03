@@ -118,9 +118,9 @@ export function RelationshipLayer({
       >
         <path
           d={shape.path}
-          fill={selected ? "#dbeafe" : labelHit ? "#fde047" : hovered ? "#eff6ff" : "white"} stroke={stroke} strokeWidth={selected || hovered ? 1.25 : 0.75} strokeLinejoin="round"
+          style={{ fill: selected ? "var(--label-selected-bg)" : labelHit ? "#fde047" : hovered ? "var(--label-hover-bg)" : "var(--paper)" }} stroke={stroke} strokeWidth={selected || hovered ? 1.25 : 0.75} strokeLinejoin="round"
         />
-        <text x={shape.tx} y={shape.ty} textAnchor="middle" dominantBaseline="central" fontSize={11} fill={selected ? "#1d4ed8" : "#334155"} style={{ pointerEvents: "none", userSelect: "none" }}>{rel.label}</text>
+        <text x={shape.tx} y={shape.ty} textAnchor="middle" dominantBaseline="central" fontSize={11} style={{ fill: labelHit && !selected ? "#334155" : selected ? "var(--label-selected-text)" : "var(--label-text)", pointerEvents: "none", userSelect: "none" }}>{rel.label}</text>
       </g>
     );
   };

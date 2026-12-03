@@ -10,6 +10,8 @@ export type HomeLayout = "grid" | "list" | "tree";
 export interface HomePrefs {
   layout: HomeLayout;
   sort: DesignSort;
+  /** Folders before designs ("group by type"); off = folders and designs mixed in one sort order. */
+  foldersFirst: boolean;
   /** The folder sidebar (explorer) is shown. */
   sidebar: boolean;
   sidebarWidth: number;
@@ -26,7 +28,7 @@ const COOKIE_MAX = 3000;
 export const SIDEBAR_MIN = 180;
 export const SIDEBAR_MAX = 520;
 
-export const DEFAULT_HOME_PREFS: HomePrefs = { layout: "grid", sort: "updated", sidebar: true, sidebarWidth: 260, current: null, collapsed: [] };
+export const DEFAULT_HOME_PREFS: HomePrefs = { layout: "grid", sort: "updated", foldersFirst: true, sidebar: true, sidebarWidth: 260, current: null, collapsed: [] };
 
 const LAYOUTS: HomeLayout[] = ["grid", "list", "tree"];
 const SORTS: DesignSort[] = ["updated", "name", "tables", "created"];
@@ -39,6 +41,7 @@ export function normalizeHomePrefs(v: unknown): HomePrefs {
   return {
     layout: LAYOUTS.includes(o.layout as HomeLayout) ? (o.layout as HomeLayout) : d.layout,
     sort: SORTS.includes(o.sort as DesignSort) ? (o.sort as DesignSort) : d.sort,
+    foldersFirst: typeof o.foldersFirst === "boolean" ? o.foldersFirst : d.foldersFirst,
     sidebar: typeof o.sidebar === "boolean" ? o.sidebar : d.sidebar,
     sidebarWidth: Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w))),
     current: typeof o.current === "string" ? o.current : null,

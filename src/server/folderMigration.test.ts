@@ -38,6 +38,7 @@ describe("migration from designs.folder_id", async () => {
     const cols = (db.prepare("PRAGMA table_info(designs)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toEqual(["id", "name", "short_description", "long_description", "data", "created_at", "updated_at"]);
     expect(folderRepository.tree().placements).toEqual({ d1: "f1" });
+    expect(folderRepository.get("f1")).toMatchObject({ name: "Banking", description: "" }); // column added to the old folders table
     expect(designRepository.get("d1")).toMatchObject({ name: "In folder", shortDescription: "s", updatedAt: "2026-01-02" });
     expect(designRepository.list()).toHaveLength(2);
     expect(db.prepare("SELECT COUNT(*) AS n FROM design_versions").get()).toEqual({ n: 1 });

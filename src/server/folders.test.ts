@@ -47,6 +47,15 @@ describe("folder tree", async () => {
     expect(() => folderRepository.placeDesign("old", "missing")).toThrow(FolderError);
   });
 
+  it("folders have an optional description", () => {
+    const f = folderRepository.create("Docs", null, "  About things  ");
+    expect(f.description).toBe("About things");
+    expect(folderRepository.create("Plain").description).toBe("");
+    expect(folderRepository.describe(f.id, "Changed")!.description).toBe("Changed");
+    expect(folderRepository.rename(f.id, "Docs 2")!.description).toBe("Changed");
+    expect(folderRepository.describe(f.id, "")!.description).toBe("");
+  });
+
   it("deleting a design removes its placement", () => {
     const f = folderRepository.create("F");
     const d = designRepository.create({ name: "Temp" });

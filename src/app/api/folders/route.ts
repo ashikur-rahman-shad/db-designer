@@ -10,6 +10,6 @@ export function GET() {
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
-  const folder = folderRepository.create(String(body.name ?? ""), body.parentId ?? null);
+  const folder = folderRepository.create(String(body.name ?? ""), body.parentId ?? null, typeof body.description === "string" ? body.description : "");
   return NextResponse.json(folder, { status: 201 });
 }

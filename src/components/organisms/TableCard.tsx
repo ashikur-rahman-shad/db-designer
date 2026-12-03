@@ -124,12 +124,13 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
   // Group look, like a file tree: a group's header is a soft, rounded bar in the table colour, set off by a small gap;
   // what is inside a group sits to the right of a thin guide line running down from the header to the group's last
   // row. No borders or coloured bands: the guide lines and the indent show the nesting.
-  const mix = (pct: number) => `color-mix(in srgb, ${table.color} ${pct}%, white)`;
+  // Tints mix into the page "paper" colour (white, or the dark surface in the dark theme).
+  const mix = (pct: number) => `color-mix(in srgb, ${table.color} ${pct}%, var(--paper))`;
   const headBg = mix(17);
   const guideColor = mix(40);
   const GAP = 3; // space above and below a header bar (and, in the card look, a column box)
   const rowBg = mix(7);
-  const selectedBg = "color-mix(in srgb, #3b82f6 12%, white)";
+  const selectedBg = "color-mix(in srgb, #3b82f6 12%, var(--paper))";
   const GUIDE_W = indent ? 2 : 3;
   /** x of the guide line of a group at `depth`: in the middle of the indent its content gets (canvas: the left edge). */
   const guideX = (depth: number) => (indent ? depth * indent + Math.round(indent / 2) - 1 : 0);
@@ -162,7 +163,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
   return (
     <div
       className="relative overflow-hidden"
-      style={{ width: layout.width, height: layout.height, background: cards ? undefined : `color-mix(in srgb, ${table.color} 9%, white)` }}
+      style={{ width: layout.width, height: layout.height, background: cards ? undefined : `color-mix(in srgb, ${table.color} 9%, var(--paper))` }}
       onPointerDown={(e) => { if (e.target === e.currentTarget) onSelect?.({ kind: "table" }, e); }}
     >
       {headerEditor ? (
@@ -240,6 +241,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
               >
                 <div className="flex items-center gap-1.5 font-semibold text-slate-800" style={lineStyle}>
                   <span
+                    data-no-deselect
                     onClick={!toggleWholeRow && onToggleGroup ? toggle : undefined}
                     title={!toggleWholeRow && onToggleGroup ? "Collapse / expand" : undefined}
                     className={`-my-1 -ml-1 flex w-5 items-center justify-center py-1 text-slate-500 ${!toggleWholeRow && onToggleGroup ? "cursor-pointer rounded hover:bg-black/10" : ""}`}

@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { countDesigns, type DesignSort, type FolderNode } from "@/domain/folderTree";
 import type { DesignSummary } from "@/domain/types";
 import { MoreButton } from "./GridView";
@@ -37,8 +36,9 @@ export function ListView({
           </tr>
         </thead>
         <tbody>
-          {items.folders.map((n) => <FolderRow key={n.folder.id} node={n} location={items.locations?.get(n.folder.id)} actions={actions} />)}
-          {items.designs.map((d) => <DesignRow key={d.id} design={d} location={items.locations?.get(d.id)} actions={actions} />)}
+          {(items.entries ?? actions.arrange(items.folders, items.designs)).map((e) => e.kind === "folder"
+            ? <FolderRow key={`f:${e.node.folder.id}`} node={e.node} location={items.locations?.get(e.node.folder.id)} actions={actions} />
+            : <DesignRow key={`d:${e.design.id}`} design={e.design} location={items.locations?.get(e.design.id)} actions={actions} />)}
         </tbody>
       </table>
     </div>
@@ -47,13 +47,12 @@ export function ListView({
 
 function FolderRow({ node, location, actions }: { node: FolderNode; location?: string; actions: HomeActions }) {
   const drop = useDropTarget(node.folder.id, "main");
-  const sel = useSelectable({ kind: "folder", id: node.folder.id }, "main");
+  const sel = useSelectable({ kind: "folder", id: node.folder.id }, "main", () => actions.openFolder(node.folder.id));
   return (
     <tr
       {...drop.props}
       {...sel.props}
       aria-selected={sel.selected}
-      onClick={() => actions.openFolder(node.folder.id)}
       onContextMenu={contextMenu(actions, () => actions.folderMenu(node))}
       className={`cursor-pointer border-b border-slate-100 last:border-0 ${drop.over ? "bg-blue-100" : sel.selected ? "bg-blue-50 shadow-[inset_3px_0_0_#3b82f6]" : "hover:bg-slate-50"}`}
     >
@@ -64,8 +63,8 @@ function FolderRow({ node, location, actions }: { node: FolderNode; location?: s
           <span className="truncate font-medium text-slate-800">{node.folder.name}</span>
         </div>
       </td>
-      <td className="hidden truncate px-3 py-2 text-slate-500 md:table-cell">
-        {location ?? [node.folders.length ? plural(node.folders.length, "folder") : "", plural(countDesigns(node), "design")].filter(Boolean).join(" · ")}
+      <td className="hidden truncate px-3 py-2 text-slate-500 md:table-cell" title={node.folder.description || undefined}>
+        {location ?? (node.folder.description || [node.folders.length ? plural(node.folders.length, "folder") : "", plural(countDesigns(node), "design")].filter(Boolean).join(" · "))}
       </td>
       <td className="hidden px-3 py-2 text-slate-400 sm:table-cell">—</td>
       <td className="hidden px-3 py-2 text-slate-400 lg:table-cell">—</td>
@@ -75,13 +74,11 @@ function FolderRow({ node, location, actions }: { node: FolderNode; location?: s
 }
 
 function DesignRow({ design: d, location, actions }: { design: DesignSummary; location?: string; actions: HomeActions }) {
-  const router = useRouter();
-  const sel = useSelectable({ kind: "design", id: d.id }, "main");
+  const sel = useSelectable({ kind: "design", id: d.id }, "main", () => actions.openDesign(d.id));
   return (
     <tr
       {...sel.props}
       aria-selected={sel.selected}
-      onDoubleClick={() => router.push(`/designs/${d.id}`)}
       onContextMenu={contextMenu(actions, () => actions.designMenu(d))}
       className={`border-b border-slate-100 last:border-0 ${sel.selected ? "bg-blue-50 shadow-[inset_3px_0_0_#3b82f6]" : "hover:bg-slate-50"}`}
     >
@@ -103,7 +100,7 @@ function DesignRow({ design: d, location, actions }: { design: DesignSummary; lo
       </td>
       <td className="px-2 py-1">
         <div className="flex items-center justify-end gap-1">
-          <Link href={`/designs/${d.id}`} className="rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-blue-700">Open</Link>
+          <Link href={`/designs/${d.id}`} data-no-select className="rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-blue-700">Open</Link>
           <MoreButton onClick={buttonMenu(actions, () => actions.designMenu(d))} />
         </div>
       </td>
