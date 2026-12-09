@@ -183,6 +183,20 @@ describe("view state is not an edit; load applies remembered view options", () =
     expect(dirty()).toBe(1);
   });
 
+  it("load: always opens in the logical view, even when the full view was saved or switched on", () => {
+    const { t } = setup();
+    const design = {
+      id: "d2", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "",
+      data: { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioItems: [] },
+    };
+    useEditor.getState().load(design, undefined, null, { ...DEFAULT_VIEW_OPTIONS, viewMode: "full" });
+    expect(useEditor.getState().settings.viewMode).toBe("logical");
+    useEditor.getState().updateSettings({ viewMode: "full" }); // still available inside the diagram
+    expect(useEditor.getState().settings.viewMode).toBe("full");
+    useEditor.getState().load(design);
+    expect(useEditor.getState().settings.viewMode).toBe("logical");
+  });
+
   it("load: applies the application-wide settings, and groups start collapsed", () => {
     const { t } = setup();
     const design = {

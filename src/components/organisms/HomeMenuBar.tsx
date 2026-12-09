@@ -1,16 +1,20 @@
 "use client";
+import type { SessionUser } from "@/domain/access";
 import type { ViewOptions } from "@/domain/viewOptions";
 import type { HomeLayout } from "@/lib/homePrefs";
 import { useTheme } from "@/lib/theme";
 import { themeMenu } from "@/lib/themeMenu";
 import { MenuDropdown } from "../molecules/MenuDropdown";
-import { ThemeToggle } from "../molecules/ThemeToggle";
 import { UiIcon } from "./home/icons";
+import { UserMenu } from "./UserMenu";
 
 /** Top menu of the home page: only the parts that apply without an open design. */
 export function HomeMenuBar({
-  viewOptions, onChange, onNew, onNewFolder, onImport, onSettings, layout, onLayout, sidebar, onSidebar,
+  user, canCreate, viewOptions, onChange, onNew, onNewFolder, onImport, onSettings, layout, onLayout, sidebar, onSidebar,
 }: {
+  user: SessionUser | null;
+  /** The File menu's create / import entries (only in files the user manages). */
+  canCreate: boolean;
   viewOptions: ViewOptions;
   onChange: (patch: Partial<ViewOptions>) => void;
   onNew: () => void;
@@ -40,9 +44,9 @@ export function HomeMenuBar({
       <MenuDropdown
         label="File"
         entries={[
-          { label: "New design…", onClick: onNew },
-          { label: "New folder…", onClick: onNewFolder },
-          { label: "Import SQL / JSON…", onClick: onImport },
+          { label: "New design…", onClick: onNew, disabled: !canCreate },
+          { label: "New folder…", onClick: onNewFolder, disabled: !canCreate },
+          { label: "Import SQL / JSON…", onClick: onImport, disabled: !canCreate },
         ]}
       />
       <MenuDropdown
@@ -54,9 +58,6 @@ export function HomeMenuBar({
           { label: "Show explorer panel", checked: sidebar, onClick: () => onSidebar(!sidebar) },
           themeMenu(theme, setTheme),
           { type: "separator" },
-          { label: "Full view (all columns)", checked: viewOptions.viewMode === "full", onClick: () => onChange({ viewMode: "full" }) },
-          { label: "Logical view (logical columns only)", checked: viewOptions.viewMode === "logical", onClick: () => onChange({ viewMode: "logical" }) },
-          { type: "separator" },
           { label: "Hide groups (show columns without groups)", checked: viewOptions.hideGroups, onClick: () => onChange({ hideGroups: !viewOptions.hideGroups }) },
           { label: "Show grid", checked: viewOptions.showGrid, onClick: () => onChange({ showGrid: !viewOptions.showGrid }) },
           { label: "Dim the rest when you select something on the diagram", checked: viewOptions.dimOnSelect, onClick: () => onChange({ dimOnSelect: !viewOptions.dimOnSelect }) },
@@ -67,7 +68,8 @@ export function HomeMenuBar({
         ]}
       />
       <MenuDropdown label="Settings" entries={[{ label: "Diagram settings…", onClick: onSettings }, themeMenu(theme, setTheme)]} />
-      <ThemeToggle className="hidden md:flex" />
+      <div className="ml-auto" />
+      <UserMenu user={user} />
     </header>
   );
 }

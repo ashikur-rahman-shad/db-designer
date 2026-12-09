@@ -4,7 +4,7 @@ import path from "node:path";
 import { designDbPath } from "./paths";
 
 /** Bump when the schema below gains tables. A cached connection (dev hot reload) re-applies it automatically. */
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const globalForDb = globalThis as unknown as { __dbd?: Database.Database; __dbdSchema?: number };
 
 /** Columns of \`designs\`. The table holds design content only; where a design sits in the folder tree is in \`folder_items\`. */
@@ -58,6 +58,55 @@ const SCHEMA = `
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS folder_items_by_folder ON folder_items(folder_id);
+    -- Accounts. The superadmin (user id 0) is not a row: its credentials come from the env (ADMIN_EMAIL, ADMIN_PASSWORD).
+    -- AUTOINCREMENT starts at 1, so 0 is never given to a user. password_hash is scrypt (server/passwords.ts).
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    -- User groups: only the superadmin creates them and assigns people to them; they are used in sharing grants.
+    CREATE TABLE IF NOT EXISTS user_groups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS user_group_members (
+      group_id INTEGER NOT NULL REFERENCES user_groups(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (group_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS user_group_members_by_user ON user_group_members(user_id);
+    -- Login sessions: the cookie holds a random token, only its SHA-256 is stored. user_id 0 = the superadmin.
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions(user_id);
+    -- Sharing. A row in acl_nodes = the folder / design has a sharing config of its own (no row = it inherits from its
+    -- folder; nothing above either = private). Its grants are in acl_entries; a config without grants is private.
+    CREATE TABLE IF NOT EXISTS acl_nodes (
+      node_type TEXT NOT NULL CHECK (node_type IN ('folder', 'design')),
+      node_id TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (node_type, node_id)
+    );
+    CREATE TABLE IF NOT EXISTS acl_entries (
+      node_type TEXT NOT NULL,
+      node_id TEXT NOT NULL,
+      subject_type TEXT NOT NULL CHECK (subject_type IN ('public', 'registered', 'user', 'group')),
+      subject_id INTEGER NOT NULL DEFAULT 0,
+      level TEXT NOT NULL CHECK (level IN ('view', 'edit')),
+      PRIMARY KEY (node_type, node_id, subject_type, subject_id),
+      FOREIGN KEY (node_type, node_id) REFERENCES acl_nodes(node_type, node_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS acl_entries_by_subject ON acl_entries(subject_type, subject_id);
   `;
 
 /** Schema upgrades for existing databases. Each step is idempotent. */
@@ -66,6 +115,31 @@ function migrate(db: Database.Database, file: string) {
   const folderCols = (db.prepare("PRAGMA table_info(folders)").all() as { name: string }[]).map((c) => c.name);
   if (!folderCols.includes("description")) db.exec("ALTER TABLE folders ADD COLUMN description TEXT NOT NULL DEFAULT ''");
   migrateDesignFolderColumn(db, file);
+  migrateOwners(db, file);
+}
+
+/**
+ * Folders and designs gained an owner (\`owner_id\`, a user id). Additive: existing rows get 0, the superadmin, who can
+ * then share them or hand them on. A backup copy of the database is written first. Idempotent.
+ */
+function migrateOwners(db: Database.Database, file: string) {
+  const has = (table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === "owner_id");
+  const missing = ["designs", "folders"].filter((t) => !has(t));
+  if (missing.length) {
+    const rows = (db.prepare("SELECT (SELECT COUNT(*) FROM designs) + (SELECT COUNT(*) FROM folders) AS n").get() as { n: number }).n;
+    if (rows > 0) {
+      const backup = `${file}.before-owners-${new Date().toISOString().replace(/[:.]/g, "-")}.bak`;
+      db.prepare("VACUUM INTO ?").run(backup);
+      console.log(`[db] Backed up the database to ${backup} before adding owners (existing items go to the superadmin)`);
+    }
+    db.transaction(() => {
+      for (const t of missing) db.exec(`ALTER TABLE ${t} ADD COLUMN owner_id INTEGER NOT NULL DEFAULT 0`);
+    })();
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS designs_by_owner ON designs(owner_id);
+    CREATE INDEX IF NOT EXISTS folders_by_owner ON folders(owner_id);
+  `);
 }
 
 /**

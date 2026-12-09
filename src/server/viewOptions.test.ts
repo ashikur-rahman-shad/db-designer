@@ -17,7 +17,7 @@ describe("remembered view options (database)", async () => {
   it("null until set; merges patches; ignores junk; survives a new connection's read", () => {
     expect(settingsRepository.getViewOptions()).toBeNull();
     const a = settingsRepository.setViewOptions({ showGrid: false });
-    expect(a).toMatchObject({ showGrid: false, viewMode: "full", panelOpen: true });
+    expect(a).toMatchObject({ showGrid: false, viewMode: "logical", panelOpen: true });
     settingsRepository.setViewOptions({ viewMode: "logical", panelOpen: false, showLabels: "yes", bogus: 1 });
     expect(settingsRepository.getViewOptions()).toEqual({ ...DEFAULT_VIEW_OPTIONS, viewMode: "logical", showGrid: false, panelOpen: false });
     // rendering settings are software-wide as well, validated and clamped

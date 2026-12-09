@@ -4,10 +4,10 @@ import { useDropTarget } from "./homeDnd";
 import { HomeIcon } from "./icons";
 
 /** "All designs › Banking › Core": click to go up, drop onto a segment to move an item there. */
-export function Breadcrumbs({ path, onOpen }: { path: Folder[]; onOpen: (folderId: string | null) => void }) {
+export function Breadcrumbs({ path, onOpen, rootLabel = "All designs" }: { path: Folder[]; onOpen: (folderId: string | null) => void; rootLabel?: string }) {
   return (
     <nav aria-label="Folder path" className="flex min-w-0 flex-wrap items-center gap-0.5 text-sm">
-      <Crumb folderId={null} label="All designs" last={path.length === 0} onOpen={onOpen} />
+      <Crumb folderId={null} label={rootLabel} last={path.length === 0} onOpen={onOpen} />
       {path.map((f, i) => (
         <span key={f.id} className="flex min-w-0 items-center gap-0.5">
           <span className="px-0.5 text-slate-300" aria-hidden>›</span>

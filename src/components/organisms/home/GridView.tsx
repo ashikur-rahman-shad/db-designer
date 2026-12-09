@@ -5,7 +5,7 @@ import type { DesignSummary } from "@/domain/types";
 import { buttonMenu, contextMenu, plural, type HomeActions } from "./homeActions";
 import { useDropTarget } from "./homeDnd";
 import { SelectCheck, useSelectable } from "./homeSelection";
-import { DiagramIcon, FolderIcon, UiIcon } from "./icons";
+import { DiagramIcon, FolderIcon, ShareBadge, UiIcon } from "./icons";
 import type { ViewItems } from "./views";
 
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4";
@@ -52,6 +52,7 @@ function FolderCard({ node, location, actions }: { node: FolderNode; location?: 
         <SelectCheck selected={sel.selected} className="mt-1" />
         <FolderIcon className="mt-0.5 h-5 w-5" />
         <span className="min-w-0 flex-1 truncate text-base font-semibold text-slate-900" title={node.folder.name}>{node.folder.name}</span>
+        <ShareBadge state={actions.sharing("folder", node.folder.id)} />
         <MoreButton onClick={buttonMenu(actions, () => actions.folderMenu(node))} />
       </div>
       {location && <p className="mt-0.5 truncate text-xs text-slate-400">in {location}</p>}
@@ -79,9 +80,10 @@ function DesignCard({ design: d, location, actions }: { design: DesignSummary; l
       <div className="flex items-start gap-2">
         <SelectCheck selected={sel.selected} className="mt-1" />
         <DiagramIcon className="mt-0.5 h-5 w-5" />
-        <Link href={`/designs/${d.id}`} className="min-w-0 flex-1 truncate text-base font-semibold text-slate-900 hover:text-blue-700" title={d.name}>
+        <Link href={actions.designHref(d)} className="min-w-0 flex-1 truncate text-base font-semibold text-slate-900 hover:text-blue-700" title={d.name}>
           {d.name}
         </Link>
+        <ShareBadge state={actions.sharing("design", d.id)} />
         <MoreButton onClick={buttonMenu(actions, () => actions.designMenu(d))} />
       </div>
       {location && <p className="mt-0.5 truncate text-xs text-slate-400">in {location}</p>}

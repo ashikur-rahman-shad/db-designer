@@ -36,7 +36,10 @@ describe("migration from designs.folder_id", async () => {
   it("moves placements into folder_items, drops the column, keeps designs and versions, writes a backup", () => {
     const db = getDb();
     const cols = (db.prepare("PRAGMA table_info(designs)").all() as { name: string }[]).map((c) => c.name);
-    expect(cols).toEqual(["id", "name", "short_description", "long_description", "data", "created_at", "updated_at"]);
+    // folder_id dropped; owner_id added by the later owners migration (existing designs go to the super admin, user 0).
+    expect(cols).toEqual(["id", "name", "short_description", "long_description", "data", "created_at", "updated_at", "owner_id"]);
+    expect(designRepository.ownerOf("d1")).toBe(0);
+    expect(folderRepository.ownerOf("f1")).toBe(0);
     expect(folderRepository.tree().placements).toEqual({ d1: "f1" });
     expect(folderRepository.get("f1")).toMatchObject({ name: "Banking", description: "" }); // column added to the old folders table
     expect(designRepository.get("d1")).toMatchObject({ name: "In folder", shortDescription: "s", updatedAt: "2026-01-02" });
@@ -44,6 +47,7 @@ describe("migration from designs.folder_id", async () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM design_versions").get()).toEqual({ n: 1 });
     expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(fs.readdirSync(dir).some((n) => n.includes("before-folder-items") && n.endsWith(".bak"))).toBe(true);
+    expect(fs.readdirSync(dir).some((n) => n.includes("before-owners") && n.endsWith(".bak"))).toBe(true);
 
     // Foreign keys still point at the rebuilt table: deleting a design cascades to its versions and placement.
     designRepository.delete("d1");

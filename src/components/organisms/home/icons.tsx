@@ -49,3 +49,22 @@ export function UiIcon({ name, className = "h-4 w-4" }: { name: keyof typeof ICO
     </svg>
   );
 }
+
+/** Small badge for an item with sharing settings of its own: people (shared), a globe (public) or a lock (private). */
+export function ShareBadge({ state }: { state: "private" | "shared" | "public" | null }) {
+  if (!state) return null;
+  const title = state === "public" ? "Public: anyone with the link" : state === "shared" ? "Shared with others" : "Private (set on this item)";
+  return (
+    <span title={title} aria-label={title} className="inline-flex shrink-0 text-slate-400">
+      <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+        {state === "public" ? (
+          <><circle cx="10" cy="10" r="7.25" /><path d="M2.75 10h14.5M10 2.75c2 2.1 3 4.5 3 7.25s-1 5.15-3 7.25c-2-2.1-3-4.5-3-7.25s1-5.15 3-7.25Z" /></>
+        ) : state === "shared" ? (
+          <><circle cx="7.5" cy="7" r="2.75" /><path d="M2.5 16.5c.5-2.8 2.5-4.25 5-4.25s4.5 1.45 5 4.25" /><path d="M12.75 4.6a2.6 2.6 0 0 1 0 4.8M14.5 12.4c1.6.5 2.7 1.85 3 4.1" /></>
+        ) : (
+          <><rect x="4.5" y="9" width="11" height="8" rx="1.5" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></>
+        )}
+      </svg>
+    </span>
+  );
+}

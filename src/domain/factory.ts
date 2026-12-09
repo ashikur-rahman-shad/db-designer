@@ -11,7 +11,8 @@ export const uid = (prefix = "id") =>
 
 export const DEFAULT_SETTINGS: DesignSettings = {
   logicalMandatory: ["pk", "fk"],
-  viewMode: "full",
+  // Diagrams are read in the logical view; the full (physical) view is an option, never the default.
+  viewMode: "logical",
   cornerRadius: 10,
   lineWidth: 1.5,
   lineColor: "#64748b",

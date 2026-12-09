@@ -73,7 +73,10 @@ SQLite tables:
   spotlight, capped at `MAX_DIM_STRENGTH` = 0.5) — plus panels and undo limit; `domain/viewOptions.ts`). The dimming colour comes
   from the theme (`--dim-rgb`) and only its alpha is the setting, so it stays right in both themes. Defaults live in
   `DEFAULT_SETTINGS` and apply to a fresh installation only — stored options are merged over them, so changing a default (the grid
-  now starts off) never overrides what a user has already chosen. `server/settingsRepository.ts`, `GET/PUT /api/settings/view`.
+  now starts off) never overrides what a user has already chosen. **Exception: the view mode.** Every diagram opens in the **logical** view (`load()` sets
+  `viewMode = "logical"` whatever is stored, and `DEFAULT_SETTINGS.viewMode` is `"logical"` for anything without settings,
+  e.g. visitors on a shared link). The full (physical) view is only a switch inside an open diagram; the home page offers no
+  view-mode setting. `server/settingsRepository.ts`, `GET/PUT /api/settings/view`.
   The editor page passes them to `EditorTemplate`, whose `load()` puts them in the store's `settings` (defaults if none are stored yet);
   a store subscription saves changes (debounced). Group collapse is session state: `load()` collapses every column group and
   `transient()` store updates (diagram settings, collapse) never bump `rev`; `comparableContent()` ignores the `settings` block that rows from older versions may still contain (`normalizeDesignData` drops it on read).
@@ -136,6 +139,35 @@ Viewing an old version: the page reads `?version=N` and passes that snapshot to 
 children only afterwards (no store writes during render).
 Client: `lib/designApi.ts` (`saveNow`, `saveVersion`, `restoreVersion`), `SaveVersionModal`, `VersionHistoryModal`.
 The whole diagram is stored as one JSON document (`data`); the list page reads only counts from it.
+
+## Accounts, ownership and sharing
+- **Users** (`users`: int id, name, email (unique, case-insensitive), scrypt `password_hash` — `server/passwords.ts`) sign up on
+  `/signup` without email verification. The **super admin** is user id **0** and is not a row: its login is `ADMIN_EMAIL` /
+  `ADMIN_PASSWORD` (`ADMIN_NAME`) from the env (`.env.example`); its password is changed there, not in the app. It can do
+  anything with every item and manages users (create, set password, delete — their files pass to it) and **user groups**
+  (`user_groups`, `user_group_members`; only it assigns people to groups) on `/admin` (`/api/admin/...`).
+- **Sessions** (`server/auth.ts`): an http-only `dbd_session` cookie holding a random token; `sessions` stores only its SHA-256.
+  Changing a password ends the account's other sessions. `currentUser()` serves pages and route handlers; `handle()` +
+  `HttpError` turn permission failures into JSON 401 / 403 / 404. No proxy/middleware: every page and API route checks itself.
+- **Ownership**: `folders.owner_id` and `designs.owner_id` (migration `migrateOwners`, additive with a `.before-owners-*.bak`
+  backup; existing rows → 0). A tree holds one owner's items: a new item inside a folder belongs to the folder's owner, and
+  moves across owners are refused. Simulation files live in `data/simulation/<owner id>/<design id>.db` (older files in
+  `simulation/` are moved there on first use; a deleted user's folder moves to `0/`). Diagram settings are per user
+  (`app_settings` key `viewOptions` for 0, `viewOptions:<id>` for others).
+- **Sharing** (`domain/access.ts` = the pure rules, `server/accessRepository.ts` = loading them): a folder or design either has
+  a config of its own (`acl_nodes` row) with grants in `acl_entries` — subject `public` (anyone, no login) / `registered` (any
+  logged-in user) / `user` / `group` (custom), each `view` or `edit`, several per item — or inherits from its folder. The
+  nearest config up the tree decides; none anywhere = private; a config with no grants = private. The strongest matching grant
+  wins. The owner and the super admin always have `owner` access. Rules of use: view = open, versions, copy; edit = save,
+  rename, versions, restore, simulation; owner = create inside, move, delete, share. `accessFor` / `accessMap` compute it;
+  `accessRepository.files(viewer, owner)` returns only visible items (a folder whose parent is hidden shows at the top, and
+  the hidden parent's id is not sent). Deleting an item, user or group removes its configs / grants.
+- **Addresses** (`domain/access.ts`): `/files/<owner id>/<slug-idkey>/…`, each segment the item's slugged name plus the first
+  10 hex digits of its id. `resolveSegments` walks the path by id key (names are ignored, so renames keep links working) and
+  falls back to the last segment alone (moved folders, or folders the viewer cannot see). The files view changes folder with
+  `history.pushState` and derives the open folder from `usePathname()`. `/designs/<id>` redirects to the design's address.
+  Anything the viewer may not open renders `NoAccessTemplate` (log in / home links). A view-only editor sets the store's
+  `access` to `"view"`, which keeps it in View mode (no Edit, no Simulate, no save / restore).
 
 ## Grid and layout (`domain/layout.ts`)
 Unit = 10px (`GRID`). Header = 40, row = 30, group header = 30, widths are multiples of 10, positions are snapped on move/import.

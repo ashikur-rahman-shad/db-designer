@@ -8,6 +8,10 @@ export interface HomeActions {
   openFolder: (folderId: string | null) => void;
   /** Open a design in the editor. */
   openDesign: (designId: string) => void;
+  /** The design's address (/files/<owner>/<folders…>/<design>). */
+  designHref: (d: DesignSummary) => string;
+  /** The item's own sharing state, for a badge (null = none of its own / not the owner). */
+  sharing: (type: "folder" | "design", id: string) => "private" | "shared" | "public" | null;
   /** Expand / collapse a folder in the trees. */
   toggle: (folderId: string) => void;
   newDesign: (folderId: string | null) => void;

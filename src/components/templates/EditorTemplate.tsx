@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useState } from "react";
+import type { Access, SessionUser } from "@/domain/access";
 import type { Design, VersionInfo, ViewingVersion } from "@/domain/types";
 import { normalizeViewOptions, sameViewOptions, type ViewOptions } from "@/domain/viewOptions";
 import { hasUnsavedChanges, saveNow, scheduleSave } from "@/lib/designApi";
@@ -19,14 +20,28 @@ const currentViewOptions = (): ViewOptions => {
 };
 
 export function EditorTemplate({
-  design, versionInfo, viewing, viewOptions,
-}: { design: Design; versionInfo: VersionInfo; viewing?: ViewingVersion; viewOptions: ViewOptions }) {
+  design, versionInfo, viewing, viewOptions, access = "owner", links, user = null, owner,
+}: {
+  design: Design;
+  versionInfo: VersionInfo;
+  viewing?: ViewingVersion;
+  viewOptions: ViewOptions;
+  /** What the user may do: "view" opens the design read-only (no Edit, no Simulate, nothing saved). */
+  access?: Access;
+  /** The design's own address and the folder the back arrow goes to. */
+  links?: { self: string; back: string };
+  /** The logged-in user (null = a visitor following a public link). */
+  user?: SessionUser | null;
+  /** Whose design it is. */
+  owner?: { id: number; name: string };
+}) {
   // Hydrate the (global) store before the first paint. Children only render once it holds this
   // design, so they never see stale data, and nothing is written to the store during render.
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
     // The application-wide diagram settings (never taken from the design).
     useEditor.getState().load(design, versionInfo, viewing, viewOptions);
+    useEditor.getState().setAccess(access, links ?? { self: `/designs/${design.id}`, back: "/" });
     // Restore this diagram's pan / zoom (kept per diagram in this browser), so a reload never moves the view.
     try {
       const v = JSON.parse(localStorage.getItem(`dbd.view.${design.id}`) ?? "null");
@@ -60,14 +75,14 @@ export function EditorTemplate({
     return () => { unsub(); if (t !== undefined) { clearTimeout(t); write(); } };
   }, []);
 
-  // Diagram settings (grid, view mode, line style, panels, ...) are application-wide, saved in the database for every diagram.
+  // Diagram settings (grid, view mode, line style, panels, ...) are saved per user for every diagram (not for visitors).
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       if (timer === undefined) return;
       clearTimeout(timer);
       timer = undefined;
-      void saveViewOptions(currentViewOptions());
+      if (user) void saveViewOptions(currentViewOptions());
     };
     const unsub = useEditor.subscribe((s, prev) => {
       if (s.settings === prev.settings && s.panelOpen === prev.panelOpen && s.scenarioPanelOpen === prev.scenarioPanelOpen && s.undoLimit === prev.undoLimit) return;
@@ -124,7 +139,7 @@ export function EditorTemplate({
 
   return (
     <div className="flex h-screen flex-col">
-      <MenuBar />
+      <MenuBar user={user} owner={owner} />
       {viewingNow && (
         <div className="flex shrink-0 items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-800">
           <b>Viewing version {viewingNow.version}</b>

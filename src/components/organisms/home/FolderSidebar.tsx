@@ -5,7 +5,7 @@ import type { DesignSummary } from "@/domain/types";
 import { contextMenu, buttonMenu, type HomeActions } from "./homeActions";
 import { useDropTarget } from "./homeDnd";
 import { useSelectable } from "./homeSelection";
-import { DiagramIcon, FolderIcon, HomeIcon, UiIcon } from "./icons";
+import { DiagramIcon, FolderIcon, HomeIcon, ShareBadge, UiIcon } from "./icons";
 
 const INDENT = 12;
 
@@ -14,9 +14,13 @@ const INDENT = 12;
  * chevron folds it; designs open on click. Right-click (or ⋯) for actions; drag to move.
  */
 export function FolderSidebar({
-  tree, current, collapsed, actions, onCollapseAll,
+  tree, current, collapsed, actions, onCollapseAll, rootLabel, canCreate,
 }: {
   tree: FolderTree;
+  /** "My files" / "<owner>'s files". */
+  rootLabel: string;
+  /** May create folders / designs here (the owner's own files). */
+  canCreate: boolean;
   current: string | null;
   collapsed: ReadonlySet<string>;
   actions: HomeActions;
@@ -27,8 +31,8 @@ export function FolderSidebar({
     <div className="flex h-full min-h-0 flex-col bg-slate-50 text-[13px]">
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-slate-200 pl-3 pr-1">
         <span className="flex-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Explorer</span>
-        <ToolButton title="New design in the selected folder" onClick={() => actions.newDesign(current)} icon="newFile" />
-        <ToolButton title="New folder in the selected folder" onClick={() => actions.newFolder(current)} icon="newFolder" />
+        {canCreate && <ToolButton title="New design in the selected folder" onClick={() => actions.newDesign(current)} icon="newFile" />}
+        {canCreate && <ToolButton title="New folder in the selected folder" onClick={() => actions.newFolder(current)} icon="newFolder" />}
         <ToolButton title="Collapse all folders" onClick={onCollapseAll} icon="collapse" />
       </div>
       <div
@@ -36,10 +40,10 @@ export function FolderSidebar({
         className={`scroll-thin min-h-0 flex-1 overflow-auto py-1 ${root.over ? "bg-blue-50 outline-2 -outline-offset-2 outline-blue-300" : ""}`}
         role="tree"
         aria-label="Folders"
-        onContextMenu={contextMenu(actions, () => [
+        onContextMenu={contextMenu(actions, () => canCreate ? [
           { label: "New design…", onClick: () => actions.newDesign(null) },
           { label: "New folder…", onClick: () => actions.newFolder(null) },
-        ])}
+        ] : [{ label: `Open ${rootLabel}`, onClick: () => actions.openFolder(null) }])}
       >
         <button
           type="button"
@@ -47,7 +51,7 @@ export function FolderSidebar({
           className={`flex h-[26px] w-full items-center gap-1.5 pl-2 pr-2 text-left ${current === null ? "bg-slate-200 font-medium text-slate-900" : "hover:bg-slate-200/60"}`}
         >
           <HomeIcon />
-          <span className="truncate font-medium">All designs</span>
+          <span className="truncate font-medium">{rootLabel}</span>
         </button>
         <Branch folders={tree.folders} designs={tree.designs} depth={0} current={current} collapsed={collapsed} actions={actions} />
       </div>
@@ -107,6 +111,7 @@ function FolderItem({
         </button>
         <FolderIcon open={open && hasChildren} />
         <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+        <ShareBadge state={actions.sharing("folder", folder.id)} />
         <button
           type="button"
           data-no-select
@@ -131,7 +136,7 @@ function DesignItem({ design: d, depth, actions }: { design: DesignSummary; dept
   const sel = useSelectable({ kind: "design", id: d.id }, "side", () => actions.openDesign(d.id));
   return (
     <Link
-      href={`/designs/${d.id}`}
+      href={actions.designHref(d)}
       role="treeitem"
       aria-selected={sel.selected}
       {...sel.props}
@@ -143,6 +148,7 @@ function DesignItem({ design: d, depth, actions }: { design: DesignSummary; dept
       <span className="w-4 shrink-0" />
       <DiagramIcon className="h-3.5 w-3.5" />
       <span className="min-w-0 flex-1 truncate">{d.name}</span>
+      <ShareBadge state={actions.sharing("design", d.id)} />
       <button
         type="button"
         data-no-select

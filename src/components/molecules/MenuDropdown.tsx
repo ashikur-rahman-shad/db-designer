@@ -18,8 +18,12 @@ function useNarrow() {
 }
 
 export function MenuDropdown({
-  label, entries, ariaLabel, title, align = "left", buttonClassName = "px-2 py-1 text-sm",
-}: { label: ReactNode; entries: MenuEntry[]; ariaLabel?: string; title?: string; /** Which edge of the button the menu lines up with. */ align?: "left" | "right"; buttonClassName?: string }) {
+  label, entries, ariaLabel, title, align = "left", buttonClassName = "px-2 py-1 text-sm", header,
+}: {
+  label: ReactNode; entries: MenuEntry[]; ariaLabel?: string; title?: string;
+  /** Which edge of the button the menu lines up with. */ align?: "left" | "right"; buttonClassName?: string;
+  /** Content shown above the items (e.g. who is logged in); clicks inside it do not close the menu. */ header?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const narrow = useNarrow();
@@ -46,6 +50,7 @@ export function MenuDropdown({
       </button>
       {open && (
         <div className={`z-40 rounded-md border border-slate-200 bg-white py-1 shadow-lg ${narrow ? "scroll-thin fixed inset-x-2 top-12 max-h-[calc(100dvh-4rem)] overflow-y-auto whitespace-normal" : `absolute top-full mt-1 min-w-52 ${align === "right" ? "right-0" : "left-0"}`}`}>
+          {header}
           <MenuItems entries={entries} onPick={() => setOpen(false)} inline={narrow} depth={0} />
         </div>
       )}

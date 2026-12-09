@@ -93,7 +93,7 @@ describe("importer behaviour documented in the protocol", () => {
     });
     expect(DEFAULT_SETTINGS).toMatchObject({
       logicalMandatory: ["pk", "fk"], cornerRadius: 10, lineWidth: 1.5, lineColor: "#64748b", stubLength: 20, defaultTableColor: "#3b82f6",
-      viewMode: "full", showGrid: false, showMarkers: true, showLabels: true, showAttributes: true, showDescriptions: true, hideGroups: false,
+      viewMode: "logical", showGrid: false, showMarkers: true, showLabels: true, showAttributes: true, showDescriptions: true, hideGroups: false,
       dimOnSelect: true, dimStrength: 0.32, regionLabelGap: 14,
     });
   });

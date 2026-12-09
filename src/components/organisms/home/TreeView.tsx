@@ -7,7 +7,7 @@ import { MoreButton } from "./GridView";
 import { buttonMenu, contextMenu, plural, type HomeActions } from "./homeActions";
 import { useDropTarget } from "./homeDnd";
 import { SelectCheck, useSelectable } from "./homeSelection";
-import { DiagramIcon, FolderIcon } from "./icons";
+import { DiagramIcon, FolderIcon, ShareBadge } from "./icons";
 
 const INDENT = 20;
 
@@ -65,6 +65,7 @@ function FolderBranch({ node, depth, collapsed, forceExpanded, actions }: Omit<L
         <div className="flex min-w-0 flex-1 items-center gap-1.5 py-2 text-left" title={`Click to open “${folder.name}”`}>
           <FolderIcon open={open && !empty} />
           <span className="truncate text-sm font-semibold text-slate-800">{folder.name}</span>
+          <ShareBadge state={actions.sharing("folder", folder.id)} />
           <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[11px] text-slate-500" title={`${plural(total, "design")} inside`}>{total}</span>
           {folder.description && <span className="hidden min-w-0 flex-1 truncate text-xs font-normal text-slate-500 sm:inline" title={folder.description}>— {folder.description}</span>}
         </div>
@@ -92,9 +93,10 @@ function DesignRow({ design: d, depth, actions }: { design: DesignSummary; depth
       <Row depth={depth} sel={sel} onContextMenu={contextMenu(actions, () => actions.designMenu(d))}>
         <SelectCheck selected={sel.selected} />
         <span className="w-3 shrink-0" />
-        <Link href={`/designs/${d.id}`} className="flex min-w-0 flex-1 items-center gap-2 py-2">
+        <Link href={actions.designHref(d)} className="flex min-w-0 flex-1 items-center gap-2 py-2">
           <DiagramIcon />
           <span className="max-w-[60%] shrink-0 truncate text-sm font-medium text-slate-900 hover:text-blue-700" title={d.name}>{d.name}</span>
+          <ShareBadge state={actions.sharing("design", d.id)} />
           <span className="hidden min-w-0 flex-1 truncate text-xs text-slate-500 sm:inline">{d.shortDescription && `— ${d.shortDescription}`}</span>
         </Link>
         <span className="hidden shrink-0 text-xs text-slate-400 md:inline" title={`Updated ${new Date(d.updatedAt).toLocaleString()}`}>

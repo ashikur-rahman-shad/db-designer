@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ADMIN_ID } from "@/domain/access";
 import { emptyDesignData, normalizeDesignData } from "@/domain/factory";
 import type { Design, DesignData, DesignMeta, DesignSummary } from "@/domain/types";
 import { getDb } from "./db";
@@ -11,6 +12,7 @@ interface Row {
   data: string;
   created_at: string;
   updated_at: string;
+  owner_id: number;
 }
 
 const toDesign = (r: Row): Design => ({
@@ -24,8 +26,11 @@ const toDesign = (r: Row): Design => ({
 });
 
 export const designRepository = {
-  list(): DesignSummary[] {
-    const rows = getDb().prepare("SELECT * FROM designs ORDER BY updated_at DESC").all() as Row[];
+  /** Summaries of one owner's designs (every owner's when `ownerId` is omitted). */
+  list(ownerId?: number): DesignSummary[] {
+    const rows = (ownerId === undefined
+      ? getDb().prepare("SELECT * FROM designs ORDER BY updated_at DESC").all()
+      : getDb().prepare("SELECT * FROM designs WHERE owner_id = ? ORDER BY updated_at DESC").all(ownerId)) as Row[];
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -42,13 +47,21 @@ export const designRepository = {
     return r ? toDesign(r) : null;
   },
 
-  create(meta: Partial<DesignMeta> & { data?: DesignData }): Design {
+  /** The owner's user id, or null when the design does not exist. */
+  ownerOf(id: string): number | null {
+    const r = getDb().prepare("SELECT owner_id FROM designs WHERE id = ?").get(id) as { owner_id: number } | undefined;
+    return r ? r.owner_id : null;
+  },
+
+  /** Creates a design owned by `ownerId` (default: the superadmin). */
+  create(meta: Partial<DesignMeta> & { data?: DesignData; ownerId?: number }): Design {
     const now = new Date().toISOString();
     const id = randomUUID();
     getDb()
-      .prepare("INSERT INTO designs (id, name, short_description, long_description, data, created_at, updated_at) VALUES (@id, @name, @short, @long, @data, @now, @now)")
+      .prepare("INSERT INTO designs (id, name, short_description, long_description, data, created_at, updated_at, owner_id) VALUES (@id, @name, @short, @long, @data, @now, @now, @owner)")
       .run({
         id,
+        owner: meta.ownerId ?? ADMIN_ID,
         name: meta.name?.trim() || "Untitled design",
         short: meta.shortDescription ?? "",
         long: meta.longDescription ?? "",
@@ -76,11 +89,15 @@ export const designRepository = {
     return this.get(id);
   },
 
-  /** Copy a design's latest state under a unique "(copy)" name. Version history is not copied. */
-  duplicate(id: string): Design | null {
+  /**
+   * Copy a design's latest state under a unique "(copy)" name, owned by `ownerId` (default: the original's owner).
+   * Version history is not copied.
+   */
+  duplicate(id: string, ownerId?: number): Design | null {
     const src = this.get(id);
     if (!src) return null;
-    const names = new Set((getDb().prepare("SELECT name FROM designs").all() as { name: string }[]).map((r) => r.name));
+    const owner = ownerId ?? this.ownerOf(id) ?? ADMIN_ID;
+    const names = new Set((getDb().prepare("SELECT name FROM designs WHERE owner_id = ?").all(owner) as { name: string }[]).map((r) => r.name));
     let name = `${src.name} (copy)`;
     for (let n = 2; names.has(name); n++) name = `${src.name} (copy ${n})`;
     return this.create({
@@ -88,10 +105,18 @@ export const designRepository = {
       shortDescription: src.shortDescription,
       longDescription: src.longDescription,
       data: structuredClone(src.data),
+      ownerId: owner,
     });
   },
 
+  /** Deletes the design (versions and folder placement cascade) and its sharing config. */
   delete(id: string): boolean {
-    return getDb().prepare("DELETE FROM designs WHERE id = ?").run(id).changes > 0;
+    const db = getDb();
+    let changed = 0;
+    db.transaction(() => {
+      db.prepare("DELETE FROM acl_nodes WHERE node_type = 'design' AND node_id = ?").run(id);
+      changed = db.prepare("DELETE FROM designs WHERE id = ?").run(id).changes;
+    })();
+    return changed > 0;
   },
 };

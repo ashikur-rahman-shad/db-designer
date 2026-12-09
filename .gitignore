@@ -5,3 +5,5 @@ data/*.db*
 next-env.d.ts
 data/simulation/*
 !data/simulation/.gitkeep
+.env
+.env*.local

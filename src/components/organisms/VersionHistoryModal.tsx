@@ -13,6 +13,8 @@ export function VersionHistoryModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const info = useEditor((s) => s.versionInfo);
   const viewing = useEditor((s) => s.viewing);
+  // Restoring changes the design: not for people it is shared with view-only.
+  const canEdit = useEditor((s) => s.access !== "view");
   const [versions, setVersions] = useState<DesignVersionSummary[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<number | null>(null);
@@ -28,7 +30,7 @@ export function VersionHistoryModal({ onClose }: { onClose: () => void }) {
     try {
       const { design, versionInfo } = await restoreVersion(v.version);
       if (viewing) {
-        router.push(`/designs/${design.id}`); // leave the read-only view; the server renders the restored latest state
+        router.push(useEditor.getState().links.self); // leave the read-only view; the server renders the restored latest state
       } else {
         useEditor.getState().load(design, versionInfo);
       }
@@ -47,7 +49,7 @@ export function VersionHistoryModal({ onClose }: { onClose: () => void }) {
       setBusy(null);
       return;
     }
-    router.push(`/designs/${useEditor.getState().id}?version=${v.version}`);
+    router.push(`${useEditor.getState().links.self}?version=${v.version}`);
     onClose();
   };
 
@@ -84,7 +86,7 @@ export function VersionHistoryModal({ onClose }: { onClose: () => void }) {
               </div>
               <Button size="sm" variant="primary" disabled={busy !== null || viewing?.version === v.version} onClick={() => view(v)}>View</Button>
               <Button size="sm" onClick={() => downloadSql(v)}>SQL</Button>
-              <Button size="sm" disabled={busy !== null} onClick={() => restore(v)}>{busy === v.version ? "Restoring…" : "Restore"}</Button>
+              <Button size="sm" disabled={busy !== null || !canEdit} title={canEdit ? undefined : "You can only view this design"} onClick={() => restore(v)}>{busy === v.version ? "Restoring…" : "Restore"}</Button>
             </li>
           ))}
         </ul>

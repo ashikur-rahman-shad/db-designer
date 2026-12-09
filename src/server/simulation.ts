@@ -5,10 +5,12 @@ import path from "node:path";
 import type { DesignData } from "@/domain/types";
 import { createTableSql, qi, seedStatements, splitSql, sqlitePlan, sqliteSchemaText, type DdlOptions } from "@/lib/sql/sqlite";
 import type { Cell, PageResult, QueryResult, SimulationInfo, StatementResult } from "@/lib/simulationTypes";
+import { ADMIN_ID } from "@/domain/access";
+import { designRepository } from "./designRepository";
 import { designDbPath } from "./paths";
 
 /**
- * Simulation databases: one SQLite file per design, `data/simulation/<design id>.db` (next to the design database, so
+ * Simulation databases: one SQLite file per design, `data/simulation/<owner user id>/<design id>.db` (next to the design database, so
  * `DB_PATH` moves them too). Built from the design's schema and filled with its dummy data; rebuilt — dropping
  * whatever was added since — only when the schema changes (see `sqliteSchemaText`).
  *
@@ -23,12 +25,25 @@ export class SimulationError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
-const simDir = () => path.join(path.dirname(designDbPath()), "simulation");
+const simRoot = () => path.join(path.dirname(designDbPath()), "simulation");
 
-function simFile(designId: string): string {
+/** The folder of one user's simulation databases: `simulation/<owner user id>/`. */
+function simDir(ownerId: number): string {
+  return path.join(simRoot(), String(ownerId));
+}
+
+/** The design's simulation file. `ownerId` defaults to the design's owner (pass it when the design is already gone). */
+function simFile(designId: string, ownerId?: number): string {
   // Design ids are UUIDs; anything else could escape the folder.
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(designId)) throw new SimulationError("Invalid design id.");
-  return path.join(simDir(), `${designId}.db`);
+  const file = path.join(simDir(ownerId ?? designRepository.ownerOf(designId) ?? ADMIN_ID), `${designId}.db`);
+  // Files from before per-user folders sat directly in simulation/: move one into its owner's folder on first use.
+  const legacy = path.join(simRoot(), `${designId}.db`);
+  if (!fs.existsSync(file) && fs.existsSync(legacy)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    for (const ext of ["", "-wal", "-shm", "-journal"]) if (fs.existsSync(legacy + ext)) fs.renameSync(legacy + ext, file + ext);
+  }
+  return file;
 }
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -46,9 +61,18 @@ function readMeta(db: Database.Database): Record<string, string> | null {
   }
 }
 
-/** Removes a design's simulation database (when the design is deleted). */
-export function deleteSimulation(designId: string): void {
-  removeFiles(simFile(designId));
+/** Removes a design's simulation database (when the design is deleted; pass the owner it had). */
+export function deleteSimulation(designId: string, ownerId: number): void {
+  removeFiles(simFile(designId, ownerId));
+}
+
+/** Moves every simulation database of one user to another (a deleted user's designs pass to the superadmin). */
+export function moveSimulations(fromUserId: number, toUserId: number): void {
+  const from = simDir(fromUserId), to = simDir(toUserId);
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(to, { recursive: true });
+  for (const f of fs.readdirSync(from)) fs.renameSync(path.join(from, f), path.join(to, f));
+  fs.rmSync(from, { recursive: true, force: true });
 }
 
 /**
@@ -70,7 +94,7 @@ export function ensureSimulation(designId: string, data: DesignData, reset = fal
       return { state: "kept", schema, builtAt: meta.built_at ?? "", warnings: JSON.parse(meta.warnings ?? "[]"), file: path.basename(file) };
     }
   }
-  fs.mkdirSync(simDir(), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   // Built in a temporary file, then moved into place: a failed build never leaves a half-made database behind.
   const tmp = `${file}.building`;
   removeFiles(tmp);

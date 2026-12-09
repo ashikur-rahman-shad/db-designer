@@ -12,7 +12,14 @@ import { Field } from "./Field";
  * The software-wide diagram settings as a form (they apply to every diagram, never to one design).
  * Used by the home page Settings dialog and the diagram's Settings dialog. The undo limit is applied on blur / Enter.
  */
-export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void }) {
+export function ViewOptionsFields({
+  value, onChange, showViewMode = true,
+}: {
+  value: ViewOptions;
+  onChange: (patch: Partial<ViewOptions>) => void;
+  /** The full / logical switch: only inside an open diagram (diagrams always open in the logical view). */
+  showViewMode?: boolean;
+}) {
   // Edited as text and applied on blur / Enter: lowering the limit drops old steps, so it must not happen mid-typing.
   const [undoDraft, setUndoDraft] = useState<string | null>(null);
   const commitUndo = () => {
@@ -21,12 +28,12 @@ export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onC
   };
   return (
     <div className="space-y-4">
-      <Field label="Diagram view">
+      {showViewMode && <Field label="Diagram view">
         <SelectInput value={value.viewMode} onChange={(e) => onChange({ viewMode: e.target.value as ViewOptions["viewMode"] })} aria-label="Diagram view">
           <option value="full">Full view (all columns)</option>
           <option value="logical">Logical view (logical columns only)</option>
         </SelectInput>
-      </Field>
+      </Field>}
       <Field label={`Line corner radius: ${value.cornerRadius}px`}>
         <input type="range" min={0} max={30} step={1} value={value.cornerRadius} onChange={(e) => onChange({ cornerRadius: Number(e.target.value) })} className="w-full accent-blue-600" />
       </Field>

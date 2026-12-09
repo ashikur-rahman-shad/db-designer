@@ -6,7 +6,7 @@ import { MoreButton } from "./GridView";
 import { buttonMenu, contextMenu, plural, type HomeActions } from "./homeActions";
 import { useDropTarget } from "./homeDnd";
 import { SelectCheck, useSelectable } from "./homeSelection";
-import { DiagramIcon, FolderIcon } from "./icons";
+import { DiagramIcon, FolderIcon, ShareBadge } from "./icons";
 import type { ViewItems } from "./views";
 
 /** A details table (like a file manager): folders first, then designs. Column headers change the sort. */
@@ -61,6 +61,7 @@ function FolderRow({ node, location, actions }: { node: FolderNode; location?: s
           <SelectCheck selected={sel.selected} />
           <FolderIcon />
           <span className="truncate font-medium text-slate-800">{node.folder.name}</span>
+          <ShareBadge state={actions.sharing("folder", node.folder.id)} />
         </div>
       </td>
       <td className="hidden truncate px-3 py-2 text-slate-500 md:table-cell" title={node.folder.description || undefined}>
@@ -85,10 +86,11 @@ function DesignRow({ design: d, location, actions }: { design: DesignSummary; lo
       <td className="px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
         <SelectCheck selected={sel.selected} />
-        <Link href={`/designs/${d.id}`} className="flex min-w-0 items-center gap-2 font-medium text-slate-900 hover:text-blue-700" title={d.name}>
+        <Link href={actions.designHref(d)} className="flex min-w-0 items-center gap-2 font-medium text-slate-900 hover:text-blue-700" title={d.name}>
           <DiagramIcon />
           <span className="truncate">{d.name}</span>
         </Link>
+        <ShareBadge state={actions.sharing("design", d.id)} />
         </div>
       </td>
       <td className="hidden truncate px-3 py-2 text-slate-500 md:table-cell" title={location ?? d.shortDescription}>

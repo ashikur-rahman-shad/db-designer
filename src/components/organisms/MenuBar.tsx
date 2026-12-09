@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import type { SessionUser } from "@/domain/access";
 import { downloadText, safeFileName } from "@/lib/download";
 import { restoreVersion } from "@/lib/designApi";
 import { startSimulation, stopSimulation } from "@/lib/simulationApi";
@@ -13,16 +14,17 @@ import { Button } from "../atoms/Button";
 import { themeMenu } from "@/lib/themeMenu";
 import { useTheme } from "@/lib/theme";
 import { MenuDropdown, type MenuEntry } from "../molecules/MenuDropdown";
-import { ThemeToggle } from "../molecules/ThemeToggle";
 import { DesignInfoModal } from "./DesignInfoModal";
 import { DataDictionaryModal } from "./DataDictionaryModal";
 import { ExportSqlModal } from "./ExportSqlModal";
 import { ImportModal } from "./ImportModal";
 import { SaveVersionModal } from "./SaveVersionModal";
 import { SettingsModal } from "./SettingsModal";
+import { ShareModal } from "./ShareModal";
+import { UserMenu } from "./UserMenu";
 import { VersionHistoryModal } from "./VersionHistoryModal";
 
-type Dialog = "info" | "import" | "sql" | "settings" | "save-version" | "history" | "dictionary" | null;
+type Dialog = "info" | "import" | "sql" | "settings" | "save-version" | "history" | "dictionary" | "share" | null;
 
 const STATUS = { saved: "Saved", dirty: "Unsaved changes…", saving: "Saving…", error: "Save failed — retrying" };
 
@@ -58,7 +60,11 @@ async function copyDesignJson() {
   }
 }
 
-export function MenuBar() {
+export function MenuBar({ user = null, owner }: { user?: SessionUser | null; /** Whose design it is (shown to others). */ owner?: { id: number; name: string } }) {
+  // What the user may do here: view-only keeps the editor in View mode; only the owner shares.
+  const access = useEditor((s) => s.access);
+  const links = useEditor((s) => s.links);
+  const viewOnly = access === "view";
   const meta = useEditor((s) => s.meta);
   const settings = useEditor((s) => s.settings);
   const saveStatus = useEditor((s) => s.saveStatus);
@@ -96,8 +102,8 @@ export function MenuBar() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "s") return;
       e.preventDefault();
-      const { viewing: v, versionInfo: vi } = useEditor.getState();
-      if (v || !vi.changedSinceVersion) return; // an old version is read-only; nothing to save when unchanged
+      const { viewing: v, versionInfo: vi, access: acc } = useEditor.getState();
+      if (v || acc === "view" || !vi.changedSinceVersion) return; // an old version is read-only; nothing to save when unchanged
       setDialog((d) => (d === null ? "save-version" : d));
     };
     window.addEventListener("keydown", onKey);
@@ -209,7 +215,7 @@ export function MenuBar() {
             xl   the mode names (the mode you are *in* keeps its name at every width), "Regions", a longer design name
             xl   ... and the captions under the Scenarios / Properties icons
             lg   the inline search (below this an icon opens it over the bar), undo / redo (still in the Edit menu)
-            md   File / Edit / View as separate menus (below this they fold into one ☰ menu), the theme switch
+            md   File / Edit / View as separate menus (below this they fold into one ☰ menu)
           Below that the icons alone remain: every one of them has a title and an aria-label, and nothing is reachable
           only from the bar — the menus carry the same actions. */}
       <div className="flex min-w-min shrink items-center gap-1 xl:flex-1 xl:basis-0">
@@ -217,7 +223,7 @@ export function MenuBar() {
       {detailOpen ? (
         <button type="button" onClick={() => { const s = useEditor.getState(); s.openDetail(null); }} className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to the design" aria-label="Back to the design">←</button>
       ) : (
-        <Link href="/" className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to all designs" aria-label="Back to all designs">←</Link>
+        <Link href={links.back} className="shrink-0 rounded px-2 py-1 text-sm text-slate-600 hover:bg-slate-100" title="Back to the folder" aria-label="Back to the folder">←</Link>
       )}
       {/* The left panel: Scenarios, or the SQL panel while the simulation is on (one shown / hidden state for both). */}
       {simStatus === "off" ? (
@@ -292,8 +298,6 @@ export function MenuBar() {
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         {search && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-blue-600" />}
       </button>
-      {/* The bar is wide enough from md: day / night / system as icons (the View menu keeps them with their names). */}
-      <ThemeToggle className="hidden md:flex" />
       {/* The region layer: its own control beside the mode switch, because it changes what the pointer does rather than
           what may be changed. Edit mode only — leaving Edit puts the pointer back on the tables layer. */}
       {shownMode === "edit" && (
@@ -321,15 +325,15 @@ export function MenuBar() {
       <div role="radiogroup" aria-label="Mode" className="flex shrink-0 items-center rounded-full bg-slate-100 p-0.5 text-xs font-medium">
         {([
           { key: "edit", label: "Edit", icon: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />,
-            title: viewing ? "An old version is read-only" : "Edit mode: change tables, columns, relationships, dummy data and scenarios",
-            disabled: !!viewing || simStatus === "starting", on: "bg-white text-slate-800 shadow-sm" },
+            title: viewOnly ? "You can only view this design (shared with you view-only)" : viewing ? "An old version is read-only" : "Edit mode: change tables, columns, relationships, dummy data and scenarios",
+            disabled: viewOnly || !!viewing || simStatus === "starting", on: "bg-white text-slate-800 shadow-sm" },
           { key: "view", label: "View", icon: <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
             title: "View mode: look at the design without changing anything (no editing, moving or dragging)",
             disabled: simStatus === "starting", on: "bg-white text-slate-800 shadow-sm" },
           { key: "simulate", label: simStatus === "starting" ? "Starting…" : "Simulate",
             icon: <><ellipse cx="10" cy="5" rx="7" ry="2.6" /><path d="M3 5v12c0 1.4 3.1 2.6 7 2.6M17 5v5M3 11c0 1.4 3.1 2.6 7 2.6" /><path d="M15 13.5v7l6-3.5Z" fill="currentColor" /></>,
-            title: viewing ? "The simulation works on the latest design, not on an old version" : "Simulate mode: a SQLite database built from this design and its dummy data — run SQL, browse and add rows (the design itself is read-only). The database is kept until the schema changes.",
-            disabled: !!viewing || simStatus === "starting", on: "bg-emerald-600 text-white shadow-sm" },
+            title: viewOnly ? "The simulation needs edit access to this design" : viewing ? "The simulation works on the latest design, not on an old version" : "Simulate mode: a SQLite database built from this design and its dummy data — run SQL, browse and add rows (the design itself is read-only). The database is kept until the schema changes.",
+            disabled: viewOnly || !!viewing || simStatus === "starting", on: "bg-emerald-600 text-white shadow-sm" },
         ] as const).map((m) => (
           <button
             key={m.key} type="button" role="radio" aria-checked={shownMode === m.key} disabled={m.disabled} title={m.title}
@@ -378,17 +382,18 @@ export function MenuBar() {
       </button>
       {viewing ? (
         <>
-          <Button variant="primary" size="sm" onClick={() => router.push(`/designs/${useEditor.getState().id}`)} title="Back to the latest, editable design">
+          <Button variant="primary" size="sm" onClick={() => router.push(links.self)} title="Back to the latest design">
             <span className="xl:hidden">Latest</span>
             <span className="hidden xl:inline">Jump to latest{versionInfo.latest ? ` (v${versionInfo.latest})` : ""}</span>
           </Button>
           <Button
             size="sm"
-            title={`Restore version ${viewing.version} as the current design`}
+            disabled={viewOnly}
+            title={viewOnly ? "You can only view this design" : `Restore version ${viewing.version} as the current design`}
             onClick={async () => {
               if (!confirm(`Restore version ${viewing.version} as the current design? Version history is kept.${versionInfo.changedSinceVersion ? "\n\nThe current design has changes that are not in a saved version; they will be replaced." : ""}`)) return;
               await restoreVersion(viewing.version);
-              router.push(`/designs/${useEditor.getState().id}`);
+              router.push(useEditor.getState().links.self);
             }}
           >
             <span className="xl:hidden">Restore</span>
@@ -399,7 +404,7 @@ export function MenuBar() {
         <Button
           variant="primary"
           size="sm"
-          disabled={!versionInfo.changedSinceVersion}
+          disabled={viewOnly || !versionInfo.changedSinceVersion}
           onClick={() => setDialog("save-version")}
           aria-label="Save version"
           title={versionInfo.changedSinceVersion ? "Save a new version (Ctrl/⌘+S)" : "No changes since the last saved version"}
@@ -412,6 +417,25 @@ export function MenuBar() {
           <span className="sr-only">Save version</span>
         </Button>
       )}
+      {access === "owner" ? (
+        <Button size="sm" onClick={() => setDialog("share")} aria-label="Share" title="Share: who can open this design, and its link" className="ml-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3" />
+            <circle cx="6" cy="12" r="3" />
+            <circle cx="18" cy="19" r="3" />
+            <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+          </svg>
+          <span className="sr-only">Share</span>
+        </Button>
+      ) : (
+        <span
+          className="ml-1 hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 lg:inline"
+          title={owner ? `Owned by ${owner.name}` : undefined}
+        >
+          {viewOnly ? "View only" : "Can edit"}{owner ? ` · ${owner.name}` : ""}
+        </span>
+      )}
+      <UserMenu user={user} />
       <button
         type="button"
         onClick={() => st.setPanelOpen(!panelOpen)}
@@ -441,6 +465,7 @@ export function MenuBar() {
       {dialog === "dictionary" && <DataDictionaryModal onClose={close} />}
       {dialog === "history" && <VersionHistoryModal onClose={close} />}
       {dialog === "settings" && <SettingsModal onClose={close} />}
+      {dialog === "share" && <ShareModal nodeType="design" id={st.id} name={meta.name} href={links.self} onClose={close} />}
       {dialog === "sql" && <ExportSqlModal onClose={close} />}
       {dialog === "import" && (
         <ImportModal

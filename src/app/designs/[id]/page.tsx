@@ -1,10 +1,9 @@
-import { DEFAULT_VIEW_OPTIONS } from "@/domain/viewOptions";
-import { notFound } from "next/navigation";
-import { EditorTemplate } from "@/components/templates/EditorTemplate";
-import type { Design } from "@/domain/types";
+import { notFound, redirect } from "next/navigation";
+import { NoAccessTemplate } from "@/components/templates/NoAccessTemplate";
+import { designHref } from "@/domain/access";
+import { accessRepository } from "@/server/accessRepository";
+import { currentUser, viewerOf } from "@/server/auth";
 import { designRepository } from "@/server/designRepository";
-import { settingsRepository } from "@/server/settingsRepository";
-import { versionRepository } from "@/server/versionRepository";
 
 export const dynamic = "force-dynamic";
 
@@ -13,35 +12,16 @@ type Props = {
   searchParams: Promise<{ version?: string }>;
 };
 
-export default async function EditorPage({ params, searchParams }: Props) {
+/** Old-style /designs/<id> links (and ?version=N) go to the design's place in its owner's tree. */
+export default async function DesignRedirect({ params, searchParams }: Props) {
   const { id } = await params;
   const { version } = await searchParams;
   const design = designRepository.get(id);
   if (!design) notFound();
-  const versionInfo = versionRepository.info(id);
-  const viewOptions = settingsRepository.getViewOptions() ?? DEFAULT_VIEW_OPTIONS;
-
-  // /designs/:id?version=N opens that saved version, read-only.
-  if (version !== undefined) {
-    const n = Number(version);
-    const v = Number.isInteger(n) ? versionRepository.get(id, n) : null;
-    if (!v) notFound();
-    const shown: Design = {
-      ...design,
-      name: v.name,
-      shortDescription: v.shortDescription,
-      longDescription: v.longDescription,
-      data: v.data,
-    };
-    return (
-      <EditorTemplate
-        key={`${id}:v${n}`}
-        design={shown}
-        versionInfo={versionInfo}
-        viewOptions={viewOptions}
-        viewing={{ version: n, createdAt: v.createdAt, note: v.note }}
-      />
-    );
-  }
-  return <EditorTemplate key={`${id}:latest`} design={design} versionInfo={versionInfo} viewOptions={viewOptions} />;
+  const user = await currentUser();
+  const viewer = viewerOf(user);
+  if (!accessRepository.accessTo(viewer, "design", id)) return <NoAccessTemplate loggedIn={!!user} next={`/designs/${id}`} />;
+  const files = accessRepository.files(viewer, designRepository.ownerOf(id)!);
+  const href = designHref(files.owner.id, files.folders, files.placements, design);
+  redirect(version !== undefined ? `${href}?version=${encodeURIComponent(version)}` : href);
 }

@@ -1,11 +1,14 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   allDesigns, allFolderNodes, buildFolderTree, countDesigns, filterFolderTree, findFolderNode, folderAncestors, folderPath,
   isWithin, orderEntries, sortDesigns, type DesignSort, type FolderNode, type TreeEntry,
 } from "@/domain/folderTree";
-import type { DesignMeta, DesignSummary, Folder, FolderTreeData } from "@/domain/types";
+import {
+  allows, designHref as designHrefOf, folderHref, nodeKey, resolveSegments, type Access, type FilesData, type NodeType, type SessionUser,
+} from "@/domain/access";
+import type { DesignMeta, DesignSummary, Folder } from "@/domain/types";
 import { normalizeViewOptions, type ViewOptions } from "@/domain/viewOptions";
 import { DEFAULT_HOME_PREFS, loadHomePrefs, saveHomePrefs, SIDEBAR_MAX, SIDEBAR_MIN, type HomeLayout, type HomePrefs } from "@/lib/homePrefs";
 import { saveViewOptions } from "@/lib/viewOptionsApi";
@@ -29,6 +32,7 @@ import { itemOf, keyOf, SelectionProvider, type ItemKey } from "../organisms/hom
 import { FolderIcon, UiIcon } from "../organisms/home/icons";
 import { ListView } from "../organisms/home/ListView";
 import { MoveToFolderModal } from "../organisms/home/MoveToFolderModal";
+import { ShareModal } from "../organisms/ShareModal";
 import { TreeView } from "../organisms/home/TreeView";
 import type { ViewItems } from "../organisms/home/views";
 
@@ -44,12 +48,16 @@ type Dialog =
   | { kind: "moveDesign"; design: DesignSummary }
   | { kind: "moveFolder"; folder: Folder }
   | { kind: "moveSelection" }
+  | { kind: "share"; nodeType: NodeType; id: string; name: string; href: string }
   | null;
 
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 /** Throws on an error response, with the server's message when it sent one. */
-const ok = (res: Response) => {
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
+const ok = async (res: Response) => {
+  if (!res.ok) {
+    const body = await res.clone().json().catch(() => null) as { error?: string } | null;
+    throw new Error(body?.error ?? `${res.status} ${res.statusText}`.trim());
+  }
   return res;
 };
 
@@ -66,19 +74,30 @@ const SORTS: { id: DesignSort; label: string }[] = [
 ];
 
 export function DesignListTemplate({
-  initial, initialTree, initialPrefs, viewOptions: initialView,
+  files, user, initialPrefs, viewOptions: initialView,
 }: {
-  initial: DesignSummary[];
-  initialTree: FolderTreeData;
+  /** One owner's files, as far as the current user may see them (see `accessRepository.files`). */
+  files: FilesData;
+  /** The logged-in user (null = a visitor following a public link). */
+  user: SessionUser | null;
   /** From the prefs cookie (null on a first visit, or before the cookie existed). */
   initialPrefs: HomePrefs | null;
   viewOptions: ViewOptions;
 }) {
   const router = useRouter();
-  const [designs, setDesigns] = useState(initial);
-  const [folders, setFolders] = useState(initialTree.folders);
+  const pathname = usePathname();
+  const ownerId = files.owner.id;
+  const [designs, setDesigns] = useState(files.designs);
+  const [folders, setFolders] = useState(files.folders);
   /** designId → folderId, from the folder tree (designs themselves know nothing about folders). */
-  const [placements, setPlacements] = useState(initialTree.placements);
+  const [placements, setPlacements] = useState(files.placements);
+  /** What the user may do with each item ("folder:<id>" / "design:<id>"), and the items' own sharing state (owners only). */
+  const [access, setAccess] = useState(files.access);
+  const [sharing, setSharing] = useState(files.sharing);
+  /** The owner (or the super admin) manages the tree: create, move, delete, share. */
+  const canManage = !!user && (user.isAdmin || user.id === ownerId);
+  const accessOf = (type: NodeType, id: string): Access | null => access[nodeKey(type, id)] ?? null;
+  const rootLabel = user && user.id === ownerId ? "My files" : `${files.owner.name}’s files`;
   const folderOf = (designId: string): string | null => placements[designId] ?? null;
   const [dialog, setDialog] = useState<Dialog>(null);
   const [form, setForm] = useState<DesignMeta>(EMPTY);
@@ -114,12 +133,23 @@ export function DesignListTemplate({
     if (prefs.collapsed.some((id) => up.has(id))) updatePrefs({ collapsed: prefs.collapsed.filter((id) => !up.has(id)) });
   };
 
-  const current = prefs.current && folders.some((f) => f.id === prefs.current) ? prefs.current : null;
+  // The open folder is in the address: /files/<owner>/<folder>/<sub folder>. Moving between folders only changes the
+  // address (history.pushState, which Next's router follows), so it needs no request.
+  const resolved = useMemo(
+    () => resolveSegments(folders, designs, placements, pathname.split("/").filter(Boolean).slice(2)),
+    [pathname, folders, designs, placements],
+  );
+  const current = resolved?.kind === "folder" ? resolved.id : null;
+  const hrefOf = (folderId: string | null, list = folders) => folderHref(ownerId, list, folderId);
+  const designHref = (d: { id: string; name: string }, places = placements) => designHrefOf(ownerId, folders, places, d);
+  const go = (folderId: string | null, replace = false) => {
+    const href = hrefOf(folderId);
+    if (replace) window.history.replaceState(null, "", href); else window.history.pushState(null, "", href);
+  };
   /** Folders visited before the current one (most recent last), for the back button. */
   const [history, setHistory] = useState<(string | null)[]>([]);
   const openFolder = (id: string | null) => {
-    if (id !== current) setHistory((h) => [...h, current].slice(-50));
-    updatePrefs({ current: id });
+    if (id !== current) { setHistory((h) => [...h, current].slice(-50)); go(id); }
     setQuery("");
   };
   /** Back to the previously viewed folder (skipping ones deleted since); without history, up to the parent folder. */
@@ -129,7 +159,7 @@ export function DesignListTemplate({
     const target = h.length ? h.pop()! : current ? folders.find((f) => f.id === current)?.parentId ?? null : undefined;
     setHistory(h);
     if (target === undefined) return;
-    updatePrefs({ current: target });
+    go(target);
     setQuery("");
   };
   const canGoBack = current !== null || history.some((id) => id !== current && (id === null || folders.some((f) => f.id === id)));
@@ -143,7 +173,7 @@ export function DesignListTemplate({
     if (!searching) return { folders: node.folders, designs: node.designs };
     const q = query.trim().toLowerCase();
     const hit = (s: string) => s.toLowerCase().includes(q);
-    const where = (folderId: string | null) => (folderId ? folderPath(folders, folderId) : "All designs");
+    const where = (folderId: string | null) => (folderId ? folderPath(folders, folderId) : rootLabel);
     const fs = allFolderNodes(node).filter((n) => hit(n.folder.name) || hit(n.folder.description));
     const ds = sortDesigns(allDesigns(node).filter((d) => hit(d.name) || hit(d.shortDescription)), prefs.sort);
     return {
@@ -195,13 +225,12 @@ export function DesignListTemplate({
   };
 
   const refresh = async () => {
-    const [d, t] = await Promise.all([
-      fetch("/api/designs").then((r) => ok(r).json()),
-      fetch("/api/folders").then((r) => ok(r).json() as Promise<FolderTreeData>),
-    ]);
-    setDesigns(d);
+    const t = await (await ok(await fetch(`/api/files/${ownerId}`))).json() as FilesData;
+    setDesigns(t.designs);
     setFolders(t.folders);
     setPlacements(t.placements);
+    setAccess(t.access);
+    setSharing(t.sharing);
     return t.folders;
   };
 
@@ -221,10 +250,10 @@ export function DesignListTemplate({
 
   const save = () => run("save the design", async () => {
     if (dialog?.kind === "new") {
-      const d = await ok(await fetch("/api/designs", json("POST", { ...form, folderId: dialog.folderId }))).json();
-      router.push(`/designs/${d.id}`);
+      const d = await (await ok(await fetch("/api/designs", json("POST", { ...form, folderId: dialog.folderId, ownerId })))).json();
+      router.push(designHref(d, dialog.folderId ? { ...placements, [d.id]: dialog.folderId } : placements));
     } else if (dialog?.kind === "edit") {
-      ok(await fetch(`/api/designs/${dialog.design.id}`, json("PUT", form)));
+      await ok(await fetch(`/api/designs/${dialog.design.id}`, json("PUT", form)));
       setDialog(null);
       await refresh();
     }
@@ -232,10 +261,10 @@ export function DesignListTemplate({
 
   const saveFolder = () => run("save the folder", async () => {
     if (dialog?.kind === "newFolder") {
-      ok(await fetch("/api/folders", json("POST", { name: folderName, description: folderDescription, parentId: dialog.parentId })));
+      await ok(await fetch("/api/folders", json("POST", { name: folderName, description: folderDescription, parentId: dialog.parentId, ownerId })));
       reveal(dialog.parentId);
     } else if (dialog?.kind === "renameFolder") {
-      ok(await fetch(`/api/folders/${dialog.folder.id}`, json("PATCH", { name: folderName, description: folderDescription })));
+      await ok(await fetch(`/api/folders/${dialog.folder.id}`, json("PATCH", { name: folderName, description: folderDescription })));
     }
     setDialog(null);
     await refresh();
@@ -245,17 +274,17 @@ export function DesignListTemplate({
    * Moves designs / folders into `folderId` (null = top level). Items already there, and folders that would land inside
    * themselves, are skipped. Designs move by changing only the folder tree.
    */
-  const moveItems = (list: TreeItem[], folderId: string | null) => run(list.length > 1 ? "move the items" : "move it", async () => {
+  const moveItems = (list: TreeItem[], folderId: string | null) => canManage && run(list.length > 1 ? "move the items" : "move it", async () => {
     let moved = 0;
     for (const item of list) {
       if (item.kind === "design") {
         if (folderOf(item.id) === folderId) continue;
-        ok(await fetch(`/api/folders/placements/${encodeURIComponent(item.id)}`, json("PUT", { folderId })));
+        await ok(await fetch(`/api/folders/placements/${encodeURIComponent(item.id)}`, json("PUT", { folderId })));
       } else {
         const f = folders.find((x) => x.id === item.id);
         if (!f || f.parentId === folderId) continue;
         if (folderId && isWithin(folders, folderId, item.id)) continue; // onto itself or inside itself
-        ok(await fetch(`/api/folders/${item.id}`, json("PATCH", { parentId: folderId })));
+        await ok(await fetch(`/api/folders/${item.id}`, json("PATCH", { parentId: folderId })));
       }
       moved++;
     }
@@ -266,13 +295,21 @@ export function DesignListTemplate({
   });
 
   const duplicate = (d: DesignSummary) => run("duplicate the design", async () => {
-    ok(await fetch(`/api/designs/${d.id}/duplicate`, { method: "POST" }));
+    const copy = await (await ok(await fetch(`/api/designs/${d.id}/duplicate`, { method: "POST" }))).json() as DesignSummary;
+    // Someone else's design: the copy is yours, at the top of your own files.
+    if (!canManage && user) { router.push(designHrefOf(user.id, [], {}, copy)); return; }
     await refresh();
   });
 
+  const copyLink = (href: string) => {
+    const url = `${window.location.origin}${href}`;
+    navigator.clipboard?.writeText(url).catch(() => prompt("Copy this link:", url));
+  };
+  const share = (nodeType: NodeType, id: string, name: string, href: string) => setDialog({ kind: "share", nodeType, id, name, href });
+
   const remove = async (d: DesignSummary) => {
     if (!confirm(`Delete “${d.name}”? This cannot be undone.`)) return;
-    await run("delete the design", async () => { ok(await fetch(`/api/designs/${d.id}`, { method: "DELETE" })); await refresh(); });
+    await run("delete the design", async () => { await ok(await fetch(`/api/designs/${d.id}`, { method: "DELETE" })); await refresh(); });
   };
 
   const removeFolder = async (n: FolderNode) => {
@@ -283,8 +320,8 @@ export function DesignListTemplate({
       : `Delete empty folder “${n.folder.name}”?`;
     if (!confirm(msg)) return;
     await run("delete the folder", async () => {
-      ok(await fetch(`/api/folders/${n.folder.id}`, { method: "DELETE" }));
-      if (current === n.folder.id) updatePrefs({ current: n.folder.parentId });
+      await ok(await fetch(`/api/folders/${n.folder.id}`, { method: "DELETE" }));
+      if (current === n.folder.id) go(n.folder.parentId, true);
       await refresh();
     });
   };
@@ -299,12 +336,12 @@ export function DesignListTemplate({
       (nf ? `\n\nFor folders, only the folder is removed: designs and sub-folders inside it that are not selected move up a level.` : "");
     if (!confirm(msg)) return;
     await run("delete the selected items", async () => {
-      for (const d of selectedDesigns) ok(await fetch(`/api/designs/${d.id}`, { method: "DELETE" }));
+      for (const d of selectedDesigns) await ok(await fetch(`/api/designs/${d.id}`, { method: "DELETE" }));
       for (const f of selectedFolders) {
         const res = await fetch(`/api/folders/${f.id}`, { method: "DELETE" });
-        if (res.status !== 404) ok(res); // 404: already gone
+        if (res.status !== 404) await ok(res); // 404: already gone
       }
-      if (current && selectedFolders.some((f) => f.id === current)) updatePrefs({ current: null });
+      if (current && selectedFolders.some((f) => f.id === current)) go(null, true);
       setSelected(new Set());
       await refresh();
     });
@@ -315,17 +352,19 @@ export function DesignListTemplate({
     return [nd ? `${nd} design${nd === 1 ? "" : "s"}` : "", nf ? `${nf} folder${nf === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
   };
   /** Menu for an item that is part of a multi-selection: acts on the whole selection. */
-  const selectionMenu = (): MenuEntry[] => [
+  const selectionMenu = (): MenuEntry[] => canManage ? [
     { label: `Move ${selected.size} items to…`, onClick: () => setDialog({ kind: "moveSelection" }) },
     { label: "Clear selection", onClick: () => setSelected(new Set()) },
     { type: "separator" },
     { label: `Delete ${selected.size} items…`, onClick: () => void removeSelection() },
-  ];
+  ] : [{ label: "Clear selection", onClick: () => setSelected(new Set()) }];
   const inSelection = (item: TreeItem) => selected.size > 1 && selected.has(keyOf(item));
 
   const actions: HomeActions = {
     openFolder,
-    openDesign: (id) => router.push(`/designs/${id}`),
+    openDesign: (id) => { const d = designs.find((x) => x.id === id); if (d) router.push(designHref(d)); },
+    designHref: (d) => designHref(d),
+    sharing: (type, id) => sharing[nodeKey(type, id)] ?? null,
     toggle,
     newDesign: openNew,
     newFolder: openNewFolder,
@@ -333,31 +372,47 @@ export function DesignListTemplate({
     arrange,
     folderMenu: (n) => inSelection({ kind: "folder", id: n.folder.id }) ? selectionMenu() : [
       { label: "Open", onClick: () => openFolder(n.folder.id) },
-      { type: "separator" },
-      { label: "New design here…", onClick: () => openNew(n.folder.id) },
-      { label: "New folder here…", onClick: () => openNewFolder(n.folder.id) },
-      { type: "separator" },
-      { label: "Edit name & description…", onClick: () => openRenameFolder(n.folder) },
-      { label: "Move to…", onClick: () => setDialog({ kind: "moveFolder", folder: n.folder }) },
-      { type: "separator" },
-      { label: "Delete folder…", onClick: () => removeFolder(n) },
+      { label: "Copy link", onClick: () => copyLink(hrefOf(n.folder.id)) },
+      ...(canManage ? [
+        { type: "separator" as const },
+        { label: "Share…", onClick: () => share("folder", n.folder.id, n.folder.name, hrefOf(n.folder.id)) },
+        { type: "separator" as const },
+        { label: "New design here…", onClick: () => openNew(n.folder.id) },
+        { label: "New folder here…", onClick: () => openNewFolder(n.folder.id) },
+      ] : []),
+      ...(allows(accessOf("folder", n.folder.id), "edit") ? [
+        { type: "separator" as const },
+        { label: "Edit name & description…", onClick: () => openRenameFolder(n.folder) },
+      ] : []),
+      ...(canManage ? [
+        { label: "Move to…", onClick: () => setDialog({ kind: "moveFolder", folder: n.folder }) },
+        { type: "separator" as const },
+        { label: "Delete folder…", onClick: () => removeFolder(n) },
+      ] : []),
     ],
     designMenu: (d) => inSelection({ kind: "design", id: d.id }) ? selectionMenu() : [
-      { label: "Open", onClick: () => router.push(`/designs/${d.id}`) },
-      { label: "Edit info…", onClick: () => openEdit(d) },
-      { label: "Duplicate", onClick: () => duplicate(d) },
-      { label: "Move to…", onClick: () => setDialog({ kind: "moveDesign", design: d }) },
-      { type: "separator" },
-      { label: "Delete design…", onClick: () => remove(d) },
+      { label: "Open", onClick: () => router.push(designHref(d)) },
+      { label: "Copy link", onClick: () => copyLink(designHref(d)) },
+      ...(canManage ? [{ label: "Share…", onClick: () => share("design", d.id, d.name, designHref(d)) }] : []),
+      { type: "separator" as const },
+      ...(allows(accessOf("design", d.id), "edit") ? [{ label: "Edit info…", onClick: () => openEdit(d) }] : []),
+      ...(user ? [{ label: canManage ? "Duplicate" : "Make a copy in my files", onClick: () => duplicate(d) }] : []),
+      ...(canManage ? [
+        { label: "Move to…", onClick: () => setDialog({ kind: "moveDesign", design: d }) },
+        { type: "separator" as const },
+        { label: "Delete design…", onClick: () => remove(d) },
+      ] : []),
     ],
   };
 
   /** Right-click on empty space in the documents region: create in the current folder, change layout / sort. */
   const backgroundMenu = (): MenuEntry[] => [
-    { label: "New design…", onClick: () => openNew(current) },
-    { label: "New folder…", onClick: () => openNewFolder(current) },
-    { label: "Import SQL / JSON…", onClick: () => setDialog({ kind: "import", folderId: current }) },
-    { type: "separator" },
+    ...(canManage ? [
+      { label: "New design…", onClick: () => openNew(current) },
+      { label: "New folder…", onClick: () => openNewFolder(current) },
+      { label: "Import SQL / JSON…", onClick: () => setDialog({ kind: "import", folderId: current }) },
+      { type: "separator" as const },
+    ] : []),
     { label: selectMode ? "Stop selecting" : "Select items", onClick: () => toggleSelectMode() },
     ...(orders.main.length ? [{ label: "Select all", onClick: () => selectAll() }] : []),
     { type: "separator" },
@@ -367,9 +422,12 @@ export function DesignListTemplate({
       { type: "separator" },
       { label: "Folders first", checked: prefs.foldersFirst, onClick: () => updatePrefs({ foldersFirst: !prefs.foldersFirst }) },
     ] },
-    ...(current ? [
+    ...(current && allows(accessOf("folder", current), "edit") ? [
       { type: "separator" as const },
       { label: "Edit this folder…", onClick: () => { const f = folders.find((x) => x.id === current); if (f) openRenameFolder(f); } },
+    ] : []),
+    ...(current && canManage ? [
+      { label: "Share this folder…", onClick: () => { const f = folders.find((x) => x.id === current); if (f) share("folder", f.id, f.name, hrefOf(f.id)); } },
     ] : []),
   ];
 
@@ -394,7 +452,7 @@ export function DesignListTemplate({
     }
     if (e.key === "Escape" && (selected.size || selectMode)) { e.preventDefault(); setSelected(new Set()); setSelectMode(false); }
     else if (mod && e.key.toLowerCase() === "a" && orders.main.length) { e.preventDefault(); selectAll(); }
-    else if (selected.size && (e.key === "Delete" || (e.key === "Backspace" && mod))) { e.preventDefault(); void removeSelection(); }
+    else if (canManage && selected.size && (e.key === "Delete" || (e.key === "Backspace" && mod))) { e.preventDefault(); void removeSelection(); }
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keyHandler.current(e);
@@ -422,7 +480,7 @@ export function DesignListTemplate({
   const isEmpty = designs.length === 0 && folders.length === 0;
   const path = folderAncestors(folders, current);
   const currentFolder = path.length ? path[path.length - 1] : null;
-  const title = currentFolder ? currentFolder.name : "All designs";
+  const title = currentFolder ? currentFolder.name : rootLabel;
   const shown = prefs.layout === "tree" ? treeItems : items;
   const nothingHere = shown.folders.length === 0 && shown.designs.length === 0;
 
@@ -431,6 +489,8 @@ export function DesignListTemplate({
     <SelectionProvider selected={selected} selectMode={selectMode} orders={orders} setSelected={setSelected}>
     <div className="flex h-screen flex-col">
       <HomeMenuBar
+        user={user}
+        canCreate={canManage}
         viewOptions={viewOptions}
         onChange={changeView}
         onNew={() => openNew(current)}
@@ -448,6 +508,8 @@ export function DesignListTemplate({
             <aside className="hidden shrink-0 border-r border-slate-200 md:block" style={{ width: prefs.sidebarWidth }}>
               <FolderSidebar
                 tree={tree}
+                rootLabel={rootLabel}
+                canCreate={canManage}
                 current={current}
                 collapsed={collapsed}
                 actions={actions}
@@ -481,7 +543,7 @@ export function DesignListTemplate({
                   Back
                 </button>
               )}
-              {path.length > 0 && <Breadcrumbs path={path} onOpen={openFolder} />}
+              {path.length > 0 && <Breadcrumbs path={path} onOpen={openFolder} rootLabel={rootLabel} />}
             </div>
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <div className="min-w-0">
@@ -494,9 +556,20 @@ export function DesignListTemplate({
                 )}
               </div>
               <div className="ml-auto flex flex-wrap gap-2">
-                <Button onClick={() => openNewFolder(current)}>+ New folder</Button>
-                <Button onClick={() => setDialog({ kind: "import", folderId: current })}>Import SQL / JSON</Button>
-                <Button variant="primary" onClick={() => openNew(current)}>+ New design</Button>
+                {canManage && current && (
+                  <Button onClick={() => { const f = currentFolder; if (f) share("folder", f.id, f.name, hrefOf(f.id)); }} title="Who can open this folder">Share</Button>
+                )}
+                {canManage ? (
+                  <>
+                    <Button onClick={() => openNewFolder(current)}>+ New folder</Button>
+                    <Button onClick={() => setDialog({ kind: "import", folderId: current })}>Import SQL / JSON</Button>
+                    <Button variant="primary" onClick={() => openNew(current)}>+ New design</Button>
+                  </>
+                ) : (
+                  <span className="self-center rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600" title="Shared with you by the owner">
+                    {current && accessOf("folder", current) === "edit" ? "You can edit" : "View only"} · {files.owner.name}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -553,8 +626,8 @@ export function DesignListTemplate({
                 <span className="font-semibold text-blue-900">{selected.size} selected</span>
                 <span className="text-blue-800/70">({selectionLabel()})</span>
                 <div className="ml-auto flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => setDialog({ kind: "moveSelection" })}>Move to…</Button>
-                  <Button size="sm" variant="danger" onClick={() => void removeSelection()}>Delete…</Button>
+                  {canManage && <Button size="sm" onClick={() => setDialog({ kind: "moveSelection" })}>Move to…</Button>}
+                  {canManage && <Button size="sm" variant="danger" onClick={() => void removeSelection()}>Delete…</Button>}
                   <Button size="sm" variant="ghost" onClick={selectAll} disabled={orders.main.every((k) => selected.has(k))}>Select all</Button>
                   <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
                 </div>
@@ -563,9 +636,11 @@ export function DesignListTemplate({
 
             <DocumentsRegion folderId={current} flush={!nothingHere && !isEmpty && prefs.layout !== "grid"} onContextMenu={contextMenu(actions, backgroundMenu)} onEmptyClick={clearSelection}>
               {isEmpty ? (
-                <EmptyHint>No designs yet. Create one or import existing SQL to get started — or right-click here.</EmptyHint>
+                canManage
+                  ? <EmptyHint>No designs yet. Create one or import existing SQL to get started — or right-click here.</EmptyHint>
+                  : <EmptyHint>Nothing here is shared with you.</EmptyHint>
               ) : nothingHere ? (
-                searching ? <EmptyHint>Nothing matches “{query}”.</EmptyHint> : (
+                searching ? <EmptyHint>Nothing matches “{query}”.</EmptyHint> : !canManage ? <EmptyHint>This folder is empty.</EmptyHint> : (
                   <EmptyHint>
                     This folder is empty. Drag designs or folders here, right-click to create one, or{" "}
                     <button type="button" className="text-blue-600 underline" onClick={() => openNew(current)}>create a design</button>.
@@ -662,19 +737,31 @@ export function DesignListTemplate({
           Diagram settings are saved in the application and apply to <b>every diagram</b>. Changing them inside a diagram
           changes them here too.
         </p>
-        <ViewOptionsFields value={viewOptions} onChange={changeView} />
+        <ViewOptionsFields value={viewOptions} onChange={changeView} showViewMode={false} />
       </Modal>
+    )}
+
+    {dialog?.kind === "share" && (
+      <ShareModal
+        nodeType={dialog.nodeType}
+        id={dialog.id}
+        name={dialog.name}
+        href={dialog.href}
+        onClose={() => setDialog(null)}
+        onSaved={() => void refresh()}
+      />
     )}
 
     {dialog?.kind === "import" && (
       <ImportModal
         onClose={() => setDialog(null)}
         onImport={async ({ meta, data }) => {
-          const res = await fetch("/api/designs", json("POST", {
+          const res = await ok(await fetch("/api/designs", json("POST", {
             name: meta.name || "Imported design", shortDescription: meta.shortDescription ?? "", longDescription: meta.longDescription ?? "",
-            data, folderId: dialog.folderId,
-          }));
-          router.push(`/designs/${(await res.json()).id}`);
+            data, folderId: dialog.folderId, ownerId,
+          })));
+          const d = await res.json();
+          router.push(designHref(d, dialog.folderId ? { ...placements, [d.id]: dialog.folderId } : placements));
         }}
       />
     )}

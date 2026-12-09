@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Access } from "@/domain/access";
 import { current, original } from "immer";
 import { immer } from "zustand/middleware/immer";
 import { REGION_COLORS, newColumn, uid, newDummyRow, newGroup, newIndex, newRegion, newRelationship, newScenario, newScenarioGroup, newTable, newTableGroup, snapPos } from "@/domain/factory";
@@ -218,6 +219,14 @@ interface EditorState {
   /** Edit or View (see `EditorMode`; a view state, never saved). Simulate is `simulation.status`. */
   mode: EditorMode;
   setMode(mode: EditorMode): void;
+  /**
+   * What the user may do with this design (see `domain/access.ts`). With "view" the editor stays in View mode: Edit
+   * and Simulate are refused. Set by EditorTemplate on load.
+   */
+  access: Access;
+  /** Addresses of the design itself and of the folder to go back to. */
+  links: { self: string; back: string };
+  setAccess(access: Access, links: { self: string; back: string }): void;
 
   openDetail(id: string | null): void;
   simulation: SimulationState;
@@ -477,8 +486,17 @@ export const useEditor = create<EditorState>()(
       updatedAt: new Date().toISOString(),
       viewing: null,
       mode: "edit",
+      access: "owner",
+      links: { self: "/", back: "/" },
+      setAccess: (access, links) =>
+        set((s) => {
+          s.access = access;
+          s.links = links;
+          if (access === "view") { s.mode = "view"; s.activeLayer = "tables"; }
+        }),
       setMode: (mode) =>
         set((s) => {
+          if (mode === "edit" && s.access === "view") return; // shared view-only: cannot switch to editing
           s.mode = mode;
           s.canvasMenu = null;
           // The region layer is an Edit-mode thing: leaving Edit puts the pointer back on the tables.
@@ -518,6 +536,9 @@ export const useEditor = create<EditorState>()(
           s.meta = { name: d.name, shortDescription: d.shortDescription, longDescription: d.longDescription };
           const data = structuredClone(d.data);
           s.settings = settingsOf(vo);
+          // Every diagram opens in the logical view, whatever was chosen last time: the full (physical) view is
+          // something to switch to inside a diagram, never where one starts.
+          s.settings.viewMode = "logical";
           // Diagrams open with their column groups collapsed (a view state, not saved with the design).
           for (const t of data.tables) for (const g of allGroups(t)) g.collapsed = true;
           s.data = data;

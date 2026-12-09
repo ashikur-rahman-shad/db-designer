@@ -3,7 +3,8 @@ import { DEFAULT_SETTINGS, newColumn, newGroup, newTable } from "./factory";
 import { HEADER_LINE_H, layoutTable, SQUARE, tableLayout } from "./layout";
 import type { LayoutRow } from "./layout";
 
-const opts = { ...DEFAULT_SETTINGS, descriptionStyle: "inline" as const };
+// The full view unless a test says otherwise (the app's default is the logical view).
+const opts = { ...DEFAULT_SETTINGS, viewMode: "full" as const, descriptionStyle: "inline" as const };
 const colRow = (rows: LayoutRow[], id: string) => rows.find((r) => r.type === "column" && r.id === id) as Extract<LayoutRow, { type: "column" }>;
 const sum = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a + b, 0);
 
@@ -249,7 +250,7 @@ describe("nested column groups", () => {
 });
 
 describe("diagram (grid) layout: everything is a whole number of canvas squares", () => {
-  const g = { ...DEFAULT_SETTINGS, showDescriptions: true, showAttributes: true, grid: true };
+  const g = { ...DEFAULT_SETTINGS, viewMode: "full" as const, showDescriptions: true, showAttributes: true, grid: true };
   const S = SQUARE;
   const parts = (rows: LayoutRow[]) => rows.map((r) => `${r.type}:${r.height / S}`);
 

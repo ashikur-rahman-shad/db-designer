@@ -49,7 +49,8 @@ function design(): DesignData {
 }
 
 const ID = "11111111-2222-3333-4444-555555555555";
-const simFile = () => path.join(dir, "simulation", `${ID}.db`);
+// Designs that are not in the database count as the superadmin's (user 0): simulation/<owner id>/<design id>.db.
+const simFile = () => path.join(dir, "simulation", "0", `${ID}.db`);
 
 describe("simulation database", () => {
   it("is created from the schema and filled with the dummy data in step order", () => {
@@ -120,7 +121,7 @@ describe("simulation database", () => {
 
   it("rejects ids that could leave the folder, and is removed with its design", () => {
     expect(() => ensureSimulation("../evil", design())).toThrow(/Invalid design id/);
-    deleteSimulation(ID);
+    deleteSimulation(ID, 0);
     expect(fs.existsSync(simFile())).toBe(false);
   });
 });
