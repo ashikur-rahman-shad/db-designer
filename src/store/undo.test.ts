@@ -7,7 +7,7 @@ function open(limit = 50) {
   const a = newColumn({ name: "a", primaryKey: true }), b = newColumn({ name: "b" });
   const t = newTable({ id: "t1", name: "t", items: [a, b] });
   useEditor.getState().load(
-    { id: "d", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "", data: { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] } },
+    { id: "d", name: "n", shortDescription: "", longDescription: "", createdAt: "", updatedAt: "", data: { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioItems: [] } },
     undefined, null, { ...DEFAULT_VIEW_OPTIONS, undoLimit: limit },
   );
   return { a, b };

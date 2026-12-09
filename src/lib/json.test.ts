@@ -7,7 +7,7 @@ describe("json round trip", () => {
   it("keeps table groups and assignments, and drops dangling group ids", () => {
     const a = newTable({ name: "a", groupId: "g1", items: [newColumn({ name: "id" })] });
     const b = newTable({ name: "b", groupId: "missing", items: [newColumn({ name: "id" })] });
-    const data: DesignData = { tableGroups: [{ id: "g1", name: "Core", description: "d" }], tables: [a, b], relationships: [], regions: [], scenarios: [], scenarioGroups: [] };
+    const data: DesignData = { tableGroups: [{ id: "g1", name: "Core", description: "d" }], tables: [a, b], relationships: [], regions: [], scenarios: [], scenarioItems: [] };
     const r = parseJson(exportJson({ name: "x", shortDescription: "", longDescription: "" }, data));
     expect(r.data.tableGroups).toEqual([{ id: "g1", name: "Core", description: "d" }]);
     expect(r.data.tables[0].groupId).toBe("g1");
@@ -23,7 +23,7 @@ describe("regions in JSON", () => {
       points: [{ x: 0, y: 0 }, { x: 160, y: 0 }, { x: 160, y: 160 }, { x: 0, y: 160 }],
       fillOpacity: 0.2, strokeOpacity: 0.8, strokeWidth: 3, labelPos: null,
     };
-    const data: DesignData = { tableGroups: [], tables: [t], relationships: [], regions: [region], scenarios: [], scenarioGroups: [] };
+    const data: DesignData = { tableGroups: [], tables: [t], relationships: [], regions: [region], scenarios: [], scenarioItems: [] };
     const text = exportJson({ name: "x", shortDescription: "", longDescription: "" }, data);
     expect(parseJson(text).data.regions).toEqual([region]);
     const raw = JSON.parse(text);
@@ -32,7 +32,7 @@ describe("regions in JSON", () => {
   });
 
   it("a file without a regions block simply has none", () => {
-    const text = exportJson({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [], relationships: [], regions: [], scenarios: [], scenarioGroups: [] });
+    const text = exportJson({ name: "x", shortDescription: "", longDescription: "" }, { tableGroups: [], tables: [], relationships: [], regions: [], scenarios: [], scenarioItems: [] });
     const raw = JSON.parse(text);
     delete raw.regions;
     expect(parseJson(JSON.stringify(raw)).data.regions).toEqual([]);
@@ -46,7 +46,7 @@ describe("indexes in JSON", () => {
     const a = newColumn({ name: "a" }), b = newColumn({ name: "b" });
     const t = newTable({ items: [a, b], indexes: [{ id: "i1", name: "ux", columnIds: [a.id, b.id], unique: true }] });
     const meta = { name: "D", shortDescription: "", longDescription: "" };
-    const text = exportJson(meta, { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] });
+    const text = exportJson(meta, { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioItems: [] });
     expect(parseJson(text).data.tables[0].indexes).toEqual(t.indexes);
     const raw = JSON.parse(text);
     raw.tables[0].indexes.push({ id: "bad", columnIds: ["ghost"] }, { id: "bad2" });

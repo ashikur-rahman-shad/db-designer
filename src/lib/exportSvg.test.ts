@@ -9,7 +9,7 @@ function design(): DesignData {
   const parent = newTable({ name: "owner", x: 400, y: 100, items: [pk] });
   const child = newTable({ name: "item", x: 0, y: 0, items: [newColumn({ name: "id", primaryKey: true }), fk] });
   const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id, label: "owns" });
-  return { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioGroups: [] };
+  return { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioItems: [] };
 }
 
 describe("buildSvg", () => {

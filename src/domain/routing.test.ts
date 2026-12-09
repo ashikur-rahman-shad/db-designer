@@ -10,7 +10,7 @@ function setup(ax: number, ay: number, bx: number, by: number, bend = 0) {
   const parent = newTable({ x: bx, y: by, items: [pk] });
   const child = newTable({ x: ax, y: ay, items: [newColumn({ name: "id" }), fk] });
   const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id, bend });
-  const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioGroups: [] };
+  const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioItems: [] };
   return { data, rel };
 }
 
@@ -56,7 +56,7 @@ describe("routeRelationship", () => {
     const parent = newTable({ x: 400, y: 0, items: [pk] });
     const child = newTable({ x: 0, y: 0, items: [fk] });
     const rel = newRelationship({ fromTableId: child.id, fromColumnId: fk.id, toTableId: parent.id, toColumnId: pk.id });
-    const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioGroups: [] };
+    const data: DesignData = { tableGroups: [], tables: [child, parent], relationships: [rel], regions: [], scenarios: [], scenarioItems: [] };
     const route = routeRelationship(rel, data)!;
     expect(route.mid.a.y).toBe(route.mid.b.y);
     expect(route.handle).toBeNull();

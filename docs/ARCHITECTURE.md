@@ -197,7 +197,7 @@ Viewport (pan/zoom) and selection are not persisted.
 - SQL: see `SQL_COMMENT_PROTOCOL.md`. Export emits `CREATE TABLE`s, then `ALTER TABLE ADD FOREIGN KEY`s (order-independent, cycle-safe).
   Import uses a small tokenizer + recursive parser that keeps comments in the token stream so tags bind to the next element.
 - JSON protocol: `docs/JSON_PROTOCOL.md` is the normative description; `lib/jsonValidate.ts` implements its consistency rules and `lib/jsonProtocol.test.ts` parses the document's own example and checks the documented defaults / importer behaviour against the code.
-- JSON (`lib/json.ts`): `{ format: "dbdesigner", version: 1, design, tableGroups[], tables[] (with x,y,width,height), relationships[] (with route.points, sides), scenarios[] (with groupId), scenarioGroups[] }` — no settings.
+- JSON (`lib/json.ts`): `{ format: "dbdesigner", version: 1, design, tableGroups[], tables[] (with x,y,width,height), relationships[] (with route.points, sides), scenarios[], scenarioItems[] (ordered tree of scenario refs and nested scenario groups, like a table's items) }` — no settings.
   Route data is informational on export; on import routes are recomputed from `bend` and table positions.
 
 ## Database simulation

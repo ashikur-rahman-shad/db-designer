@@ -612,7 +612,7 @@ export function parseSql(sql: string): ImportResult {
     });
   }
 
-  const data: DesignData = { tableGroups, tables, relationships, regions: [], scenarios: [], scenarioGroups: [] };
+  const data: DesignData = { tableGroups, tables, relationships, regions: [], scenarios: [], scenarioItems: [] };
   autoLayout(data);
   if (tables.length === 0) warnings.push("No CREATE TABLE statements were found.");
   return { meta, data, warnings };

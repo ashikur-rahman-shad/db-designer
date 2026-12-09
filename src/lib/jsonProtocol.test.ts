@@ -19,8 +19,8 @@ describe("docs/JSON_PROTOCOL.md example", () => {
     expect(parsed.data.tableGroups.map((g) => g.name)).toEqual(["Customers", "Sales"]);
     expect(parsed.data.tables.map((t) => t.name)).toEqual(["users", "orders", "order_items"]);
     expect(parsed.data.relationships).toHaveLength(2);
-    expect(parsed.data.scenarioGroups.map((g) => g.name)).toEqual(["Buying"]);
-    expect(parsed.data.scenarios.map((s) => [s.number, s.groupId, s.transactionNos])).toEqual([[1, "sgr_buying", [1, 2, 3]]]);
+    expect(parsed.data.scenarioItems).toEqual([{ kind: "group", id: "sgr_buying", name: "Buying", description: "From sign-up to payment.", items: [{ kind: "scenario", id: "scn_first_order" }] }]);
+    expect(parsed.data.scenarios.map((s) => [s.number, s.transactionNos])).toEqual([[1, [1, 2, 3]]]);
     expect(scenarioBlocks(parsed.data, [1, 2, 3]).map((b) => b.table.name)).toEqual(["users", "orders", "order_items", "orders"]);
     // T3 updates the order created in T2: its state before comes from replaying the table's rows.
     const orders = parsed.data.tables[1];
@@ -41,7 +41,7 @@ describe("docs/JSON_PROTOCOL.md example", () => {
     expect(again.data.relationships).toEqual(parsed.data.relationships);
     expect(again.data.tableGroups).toEqual(parsed.data.tableGroups);
     expect(again.data.scenarios).toEqual(parsed.data.scenarios);
-    expect(again.data.scenarioGroups).toEqual(parsed.data.scenarioGroups);
+    expect(again.data.scenarioItems).toEqual(parsed.data.scenarioItems);
     expect(again.data.tables.map((t) => t.dummyRows)).toEqual(parsed.data.tables.map((t) => t.dummyRows));
     expect(validateDesignData(again.data)).toEqual([]);
   });

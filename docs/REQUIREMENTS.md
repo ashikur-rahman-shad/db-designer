@@ -294,10 +294,16 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 - Shown / hidden with the button in the menu bar, its ✕, or **Ctrl/⌘+Shift+B** (remembered like the Properties panel).
 - A scenario has a **unique number**, a name, a description and a set of **transactions** (transaction nos of the
   dummy data, picked as chips or typed).
-- Scenarios can be put in **scenario groups** (a title and a description; a scenario is in at most one group). The
-  panel shows each group (title, scenario count, collapsible description, ▶ shows / hides its scenarios; groups start collapsed) with its scenarios
-  under it, then the ungrouped ones. The folder button adds a group, ＋ adds a scenario.
-- The panel is **read-only**: it lists each scenario's number and full name (wrapped, never cut), its transaction and
+- Scenarios can be put in **scenario groups** (a title and a description). Groups work like column groups: a group
+  holds an **ordered** list of scenarios and sub-groups (mixed, any depth), and a scenario is in one place only. The
+  panel shows the tree in that order (group: title, sub-group and scenario counts, collapsible description, ▶ shows /
+  hides its contents; groups start collapsed). **Drag** a scenario or a group (press on it and move) to reorder it or
+  move it into / out of a group, groups into other groups too — the same drop rules as columns in the table view
+  (top / bottom half of a row = before / after it; the middle of a folded or empty group = into it; below the list =
+  the end, outside any group; Esc cancels). A scenario's / group's properties can also move it to another group (at
+  its end). Deleting a group keeps its contents in its place. Selecting a group highlights the tables of every
+  scenario in it, sub-groups included. The folder button adds a group, ＋ adds a scenario.
+- Apart from dragging, the panel is **read-only**: it lists each scenario's number and full name (wrapped, never cut), its transaction and
   row counts, and a **collapsible description** (per scenario or group, or all at once).
 - **Resizable**: drag its right edge (200–640px, remembered in the browser; double-click resets, ←/→ when focused).
 - **Click** a scenario to select it (click again to deselect). The canvas then highlights the tables its

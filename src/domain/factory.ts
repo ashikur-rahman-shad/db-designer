@@ -1,7 +1,7 @@
 import { GRID, PLACE_GRID, snap, snapPos } from "./grid";
 import { itemColumns } from "./model";
 import { boundaryPoint, cleanPoints, MIN_REGION_POINTS, polygonCentroid } from "./region";
-import type { Column, ColumnGroup, DesignData, DesignSettings, DummyRow, Point, Region, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableItem, TableModel } from "./types";
+import type { Column, ColumnGroup, DesignData, DesignSettings, DummyRow, Point, Region, Relationship, Scenario, ScenarioGroup, ScenarioNode, TableGroup, TableIndex, TableItem, TableModel } from "./types";
 
 // Re-exported so the many `@/domain/factory` importers keep working; they live in `domain/grid.ts`.
 export { GRID, PLACE_GRID, snap, snapPos };
@@ -114,11 +114,11 @@ export function newDummyRow(partial: Partial<DummyRow> = {}): DummyRow {
 }
 
 export function newScenario(partial: Partial<Scenario> = {}): Scenario {
-  return { id: uid("scn"), number: 1, name: "", description: "", transactionNos: [], groupId: null, ...partial };
+  return { id: uid("scn"), number: 1, name: "", description: "", transactionNos: [], ...partial };
 }
 
 export function newScenarioGroup(partial: Partial<ScenarioGroup> = {}): ScenarioGroup {
-  return { id: uid("sgr"), name: "", description: "", ...partial };
+  return { kind: "group", id: uid("sgr"), name: "", description: "", items: [], ...partial };
 }
 
 /** A whole, non-negative number or null (anything else). */
@@ -216,35 +216,100 @@ export function normalizeRegions(raw: unknown): Region[] {
   });
 }
 
-export function normalizeScenarioGroups(raw: unknown): ScenarioGroup[] {
+/** Scenarios (content only); a repeated id gets a new one. Any `groupId` (older files) is read by `normalizeScenarioItems`. */
+export function normalizeScenarios(raw: unknown): Scenario[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
-  return raw.flatMap((r) => {
-    if (!r || typeof r !== "object") return [];
-    const o = r as Record<string, unknown>;
-    let id = typeof o.id === "string" && o.id ? o.id : uid("sgr");
-    if (seen.has(id)) id = uid("sgr");
-    seen.add(id);
-    return [{ id, name: typeof o.name === "string" ? o.name : "", description: typeof o.description === "string" ? o.description : "" }];
-  });
-}
-
-/** Scenarios; a `groupId` that names no group in `groupIds` becomes null. */
-export function normalizeScenarios(raw: unknown, groupIds: Set<string> = new Set()): Scenario[] {
-  if (!Array.isArray(raw)) return [];
   return raw.flatMap((r, i) => {
     if (!r || typeof r !== "object") return [];
     const o = r as Record<string, unknown>;
     const nos = Array.isArray(o.transactionNos) ? o.transactionNos.map(intOrNull).filter((n): n is number => n !== null) : [];
+    let id = typeof o.id === "string" && o.id ? o.id : uid("scn");
+    if (seen.has(id)) id = uid("scn");
+    seen.add(id);
     return [{
-      id: typeof o.id === "string" && o.id ? o.id : uid("scn"),
+      id,
       number: intOrNull(o.number) ?? i + 1,
       name: typeof o.name === "string" ? o.name : "",
       description: typeof o.description === "string" ? o.description : "",
       transactionNos: [...new Set(nos)].sort((a, b) => a - b),
-      groupId: typeof o.groupId === "string" && groupIds.has(o.groupId) ? o.groupId : null,
     }];
   });
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * The scenario tree. `rawItems` is the stored tree (`scenarioItems`): scenario refs to unknown or already placed
+ * scenarios are dropped, and a group id that is repeated (or is a scenario's id) gets a new one.
+ *
+ * Files without it (older versions) had flat `scenarioGroups` (each maybe with a `parentId`) and a `groupId` on each
+ * scenario: they are turned into the tree — in each group its sub-groups (in file order) then its scenarios (by
+ * number); a dangling `groupId` / `parentId` means the top level, and a `parentId` cycle is cut.
+ *
+ * Either way, a scenario missing from the tree is added at the end of the top level (by number), so every scenario
+ * has exactly one place.
+ */
+export function normalizeScenarioItems(rawItems: unknown, scenarios: Scenario[], rawScenarios?: unknown, rawGroups?: unknown): ScenarioNode[] {
+  const known = new Set(scenarios.map((s) => s.id));
+  const placed = new Set<string>();
+  const ids = new Set<string>(known);
+  const groupId = (v: unknown) => {
+    let id = typeof v === "string" && v ? v : uid("sgr");
+    if (ids.has(id)) id = uid("sgr");
+    ids.add(id);
+    return id;
+  };
+  const byNumber = (a: Scenario, b: Scenario) => a.number - b.number;
+  let items: ScenarioNode[];
+  if (Array.isArray(rawItems)) {
+    const read = (list: unknown[]): ScenarioNode[] => list.flatMap((r): ScenarioNode[] => {
+      if (!r || typeof r !== "object") return [];
+      const o = r as Record<string, unknown>;
+      if (o.kind === "group") {
+        return [{ kind: "group", id: groupId(o.id), name: str(o.name), description: str(o.description), items: Array.isArray(o.items) ? read(o.items) : [] }];
+      }
+      if (typeof o.id !== "string" || !known.has(o.id) || placed.has(o.id)) return [];
+      placed.add(o.id);
+      return [{ kind: "scenario", id: o.id }];
+    });
+    items = read(rawItems);
+  } else {
+    // Older files: flat groups + `parentId` / `groupId` links.
+    const flat = (Array.isArray(rawGroups) ? rawGroups : []).flatMap((r) => {
+      if (!r || typeof r !== "object") return [];
+      const o = r as Record<string, unknown>;
+      return [{ rawId: typeof o.id === "string" ? o.id : "", parentId: typeof o.parentId === "string" ? o.parentId : null, group: { kind: "group" as const, id: groupId(o.id), name: str(o.name), description: str(o.description), items: [] as ScenarioNode[] } }];
+    });
+    // The first group with a given file id is the one links point to.
+    const byRawId = new Map<string, (typeof flat)[number]>();
+    for (const f of flat) if (f.rawId && !byRawId.has(f.rawId)) byRawId.set(f.rawId, f);
+    const parentOf = (f: (typeof flat)[number]) => {
+      const p = f.parentId ? byRawId.get(f.parentId) : undefined;
+      return p && p !== f ? p : undefined;
+    };
+    // Cut cycles: a group whose ancestors lead back to it goes to the top level.
+    const top = new Set<(typeof flat)[number]>();
+    for (const f of flat) {
+      const path = new Set([f]);
+      for (let p = parentOf(f); p; p = parentOf(p)) {
+        if (path.has(p)) { top.add(f); break; }
+        path.add(p);
+      }
+    }
+    const rawSc = Array.isArray(rawScenarios) ? rawScenarios as Record<string, unknown>[] : [];
+    const scGroup = new Map<string, string>();
+    for (const r of rawSc) if (r && typeof r === "object" && typeof r.id === "string" && typeof r.groupId === "string") scGroup.set(r.id, r.groupId);
+    const owner = (f: (typeof flat)[number]) => (top.has(f) ? undefined : parentOf(f));
+    for (const f of flat) owner(f)?.group.items.push(f.group);
+    for (const sc of [...scenarios].sort(byNumber)) {
+      const g = byRawId.get(scGroup.get(sc.id) ?? "");
+      if (g) { g.group.items.push({ kind: "scenario", id: sc.id }); placed.add(sc.id); }
+    }
+    items = flat.filter((f) => !owner(f)).map((f) => f.group);
+  }
+  for (const sc of [...scenarios].sort(byNumber)) if (!placed.has(sc.id)) items.push({ kind: "scenario", id: sc.id });
+  return items;
 }
 
 export function newRelationship(partial: Partial<Relationship> & Pick<Relationship, "fromTableId" | "fromColumnId" | "toTableId" | "toColumnId">): Relationship {
@@ -268,7 +333,7 @@ function normalizeItems(raw: unknown): TableItem[] {
 }
 
 export function emptyDesignData(): DesignData {
-  return { tableGroups: [], tables: [], regions: [], relationships: [], scenarios: [], scenarioGroups: [] };
+  return { tableGroups: [], tables: [], regions: [], relationships: [], scenarios: [], scenarioItems: [] };
 }
 
 /**
@@ -314,8 +379,9 @@ export function normalizeDesignData(raw: Partial<DesignData> | undefined): Desig
         : null;
     return rel;
   });
-  const scenarioGroups = normalizeScenarioGroups(raw?.scenarioGroups);
-  const scenarios = normalizeScenarios(raw?.scenarios, new Set(scenarioGroups.map((g) => g.id)));
+  const scenarios = normalizeScenarios(raw?.scenarios);
+  const legacy = raw as { scenarioGroups?: unknown } | undefined;
+  const scenarioItems = normalizeScenarioItems(raw?.scenarioItems, scenarios, raw?.scenarios, legacy?.scenarioGroups);
   const regions = normalizeRegions(raw?.regions);
-  return { tableGroups, tables, regions, relationships, scenarios, scenarioGroups };
+  return { tableGroups, tables, regions, relationships, scenarios, scenarioItems };
 }

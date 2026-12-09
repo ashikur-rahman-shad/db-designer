@@ -1,13 +1,13 @@
 "use client";
 import { useEditor, useReadOnly } from "@/store/editorStore";
 import { IconButton } from "../atoms/IconButton";
-import { findColumn, findGroup } from "@/domain/model";
+import { findColumn, findGroup, findScenarioGroup, scenarioParentGroup } from "@/domain/model";
 import { ColumnPropertiesPanel } from "./ColumnPropertiesPanel";
 import { GroupPropertiesPanel } from "./GroupPropertiesPanel";
 import { MultiTablePanel } from "./MultiTablePanel";
 import { RegionPropertiesPanel } from "./RegionPropertiesPanel";
 import { RelationshipPanel } from "./RelationshipPanel";
-import { ScenarioGroupPropertiesPanel } from "./ScenarioGroupPropertiesPanel";
+import { ScenarioGroupPropertiesPanel, scenarioGroupLabel } from "./ScenarioGroupPropertiesPanel";
 import { ScenarioPropertiesPanel } from "./ScenarioPropertiesPanel";
 import { Button } from "../atoms/Button";
 import { SimTablePanel } from "./SimTablePanel";
@@ -34,7 +34,7 @@ export function SidePanel() {
   const rel = selection?.type === "relationship" ? data.relationships.find((r) => r.id === selection.id) : undefined;
   const region = selection?.type === "region" ? data.regions.find((r) => r.id === selection.id) : undefined;
   const scenario = selection?.type === "scenario" ? data.scenarios.find((x) => x.id === selection.id) : undefined;
-  const scenarioGroup = selection?.type === "scenarioGroup" ? data.scenarioGroups.find((x) => x.id === selection.id) : undefined;
+  const scenarioGroup = selection?.type === "scenarioGroup" ? findScenarioGroup(data, selection.id) : undefined;
   const scenarios = [...(data.scenarios ?? [])].sort((a, b) => a.number - b.number);
 
   return (
@@ -132,7 +132,7 @@ export function SidePanel() {
                 >
                   <span className="mono shrink-0 font-semibold text-emerald-800">#{sc.number}</span>
                   <span className={sc.name ? "" : "italic text-slate-400"}>{sc.name || "untitled"}</span>
-                  {sc.groupId && <span className="ml-auto truncate text-xs text-slate-400">{data.scenarioGroups.find((g) => g.id === sc.groupId)?.name}</span>}
+                  {scenarioParentGroup(data, sc.id) && <span className="ml-auto truncate text-xs text-slate-400">{scenarioGroupLabel(data, sc.id)}</span>}
                 </button>
               </li>
             ))}

@@ -5,7 +5,7 @@ import { REGION_COLORS, newColumn, uid, newDummyRow, newGroup, newIndex, newRegi
 import { asPlainCopy, columnNamesOf, copyItems, copyName } from "@/domain/copy";
 import { PLACE_GRID } from "@/domain/grid";
 import { cleanPoints, MIN_REGION_POINTS, snapPoints, withCornerAt } from "@/domain/region";
-import { allColumns, allGroups, detachItem, findColumn, findGroup, hasItem, itemGroups, locateItem, pruneDummyValues, pruneIndexes, pruneRelationships, scenarioGroupTxNos, scenarioTableIds } from "@/domain/model";
+import { allColumns, allGroups, detachItem, findColumn, findGroup, hasItem, itemGroups, locateItem, pruneDummyValues, pruneIndexes, pruneRelationships, detachScenarioNode, findScenarioGroup, locateScenarioNode, scenarioGroups, scenarioGroupTxNos, scenarioTableIds } from "@/domain/model";
 import type { SimulationInfo } from "@/lib/simulationTypes";
 import { DEFAULT_UNDO_LIMIT, DEFAULT_VIEW_OPTIONS, MAX_UNDO_LIMIT, normalizeViewOptions, pickViewSettings, settingsOf, type ViewOptions } from "@/domain/viewOptions";
 import type {
@@ -38,7 +38,7 @@ export function useScenarioTables(): Set<string> | null {
   const sel = useEditor((s) => s.selection);
   const data = useEditor((s) => s.data);
   if (sel?.type === "scenarioGroup") {
-    return data.scenarioGroups.some((g) => g.id === sel.id) ? scenarioTableIds(data, scenarioGroupTxNos(data, sel.id)) : null;
+    return findScenarioGroup(data, sel.id) ? scenarioTableIds(data, scenarioGroupTxNos(data, sel.id)) : null;
   }
   if (sel?.type !== "scenario") return null;
   const sc = data.scenarios.find((x) => x.id === sel.id);
@@ -103,7 +103,7 @@ function selectionStillValid(sel: Selection, data: DesignData): boolean {
   if (sel.type === "relationship") return data.relationships.some((r) => r.id === sel.id);
   if (sel.type === "region") return (data.regions ?? []).some((r) => r.id === sel.id);
   if (sel.type === "scenario") return (data.scenarios ?? []).some((x) => x.id === sel.id);
-  if (sel.type === "scenarioGroup") return (data.scenarioGroups ?? []).some((x) => x.id === sel.id);
+  if (sel.type === "scenarioGroup") return !!findScenarioGroup(data, sel.id);
   if (sel.type === "tables") return sel.ids.every((id) => data.tables.some((t) => t.id === id));
   if (!("tableId" in sel)) return data.tables.some((x) => x.id === sel.id);
   const t = data.tables.find((x) => x.id === sel.tableId);
@@ -306,14 +306,20 @@ interface EditorState {
   setDummyValue(tableId: string, rowId: string, columnId: string, value: string): void;
   deleteDummyRow(tableId: string, rowId: string): void;
 
-  /** Adds a scenario with the next free number. */
-  addScenario(): string;
+  /** Adds a scenario with the next free number, at the end of group `groupId` (or of the top level). */
+  addScenario(groupId?: string | null): string;
   updateScenario(id: string, patch: Partial<Omit<Scenario, "id">>): void;
   deleteScenario(id: string): void;
-  addScenarioGroup(): string;
-  updateScenarioGroup(id: string, patch: Partial<Omit<ScenarioGroup, "id">>): void;
-  /** Deletes the group; its scenarios stay, ungrouped. */
+  /** Adds a scenario group at the end of `parentId` (or of the top level). */
+  addScenarioGroup(parentId?: string | null): string;
+  updateScenarioGroup(id: string, patch: Partial<Pick<ScenarioGroup, "name" | "description">>): void;
+  /** Deletes the group; its scenarios and sub-groups stay, in its place (like deleting a column group). */
   deleteScenarioGroup(id: string): void;
+  /**
+   * Moves a scenario or scenario group in the scenario tree: into `containerId` (a group id, null = top level),
+   * before `beforeId` (null = at the end). A group never goes into itself or one of its own sub-groups.
+   */
+  moveScenarioNode(nodeId: string, containerId: string | null, beforeId: string | null): void;
 
   setForeignKey(tableId: string, colId: string, target: { tableId: string; columnId: string } | null): void;
   updateRelationship(id: string, patch: Partial<Omit<Relationship, "id">>): void;
@@ -421,7 +427,7 @@ export const useEditor = create<EditorState>()(
     return {
       id: "",
       meta: { name: "", shortDescription: "", longDescription: "" },
-      data: { tableGroups: [], tables: [], relationships: [], regions: [], scenarios: [], scenarioGroups: [] },
+      data: { tableGroups: [], tables: [], relationships: [], regions: [], scenarios: [], scenarioItems: [] },
       settings: settingsOf(DEFAULT_VIEW_OPTIONS),
       rev: 0,
       loadSeq: 0,
@@ -825,12 +831,15 @@ export const useEditor = create<EditorState>()(
       deleteDummyRow: (tableId, rowId) =>
         mutate((s) => { const t = table(s, tableId); if (t) t.dummyRows = t.dummyRows.filter((x) => x.id !== rowId); }),
 
-      addScenario: () => {
+      addScenario: (groupId = null) => {
         const sc = newScenario();
         mutate((s) => {
           s.data.scenarios ??= [];
+          s.data.scenarioItems ??= [];
           sc.number = s.data.scenarios.reduce((m, x) => Math.max(m, x.number), 0) + 1;
           s.data.scenarios.push(sc);
+          const g = groupId ? findScenarioGroup(s.data, groupId) : undefined;
+          (g ? g.items : s.data.scenarioItems).push({ kind: "scenario", id: sc.id });
         });
         return sc.id;
       },
@@ -844,20 +853,48 @@ export const useEditor = create<EditorState>()(
       deleteScenario: (id) =>
         mutate((s) => {
           s.data.scenarios = s.data.scenarios.filter((x) => x.id !== id);
+          detachScenarioNode(s.data.scenarioItems ?? [], id);
           if (s.selection?.type === "scenario" && s.selection.id === id) s.selection = null;
         }),
-      addScenarioGroup: () => {
+      addScenarioGroup: (parentId = null) => {
         const g = newScenarioGroup();
-        mutate((s) => { (s.data.scenarioGroups ??= []).push(g); });
+        mutate((s) => {
+          s.data.scenarioItems ??= [];
+          const p = parentId ? findScenarioGroup(s.data, parentId) : undefined;
+          (p ? p.items : s.data.scenarioItems).push(g);
+        });
         return g.id;
       },
       updateScenarioGroup: (id, patch) =>
-        mutate((s) => { const g = s.data.scenarioGroups.find((x) => x.id === id); if (g) Object.assign(g, patch); }),
+        mutate((s) => {
+          const g = findScenarioGroup(s.data, id);
+          if (!g) return;
+          if (patch.name !== undefined) g.name = patch.name;
+          if (patch.description !== undefined) g.description = patch.description;
+        }),
       deleteScenarioGroup: (id) =>
         mutate((s) => {
-          s.data.scenarioGroups = s.data.scenarioGroups.filter((x) => x.id !== id);
-          for (const sc of s.data.scenarios) if (sc.groupId === id) sc.groupId = null;
+          const at = locateScenarioNode(s.data.scenarioItems ?? [], id);
+          const g = at?.list[at.index];
+          if (!at || !g || g.kind !== "group") return;
+          at.list.splice(at.index, 1, ...g.items);
           if (s.selection?.type === "scenarioGroup" && s.selection.id === id) s.selection = null;
+        }),
+      moveScenarioNode: (nodeId, containerId, beforeId) =>
+        mutate((s) => {
+          const items = (s.data.scenarioItems ??= []);
+          if (beforeId === nodeId || containerId === nodeId) return;
+          const from = locateScenarioNode(items, nodeId);
+          if (!from) return;
+          const node = from.list[from.index];
+          const target = containerId ? findScenarioGroup(s.data, containerId) : undefined;
+          if (containerId && !target) return;
+          // A group cannot go into itself or into one of its own sub-groups.
+          if (target && node.kind === "group" && scenarioGroups(node.items).some((g) => g.id === target.id)) return;
+          from.list.splice(from.index, 1);
+          const list = target ? target.items : items;
+          const at = beforeId ? list.findIndex((x) => x.id === beforeId) : -1;
+          list.splice(at < 0 ? list.length : at, 0, node);
         }),
 
       setForeignKey: (tableId, colId, target) =>

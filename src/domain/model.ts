@@ -1,4 +1,4 @@
-import type { Column, ColumnGroup, DesignData, DummyRow, Relationship, TableIndex, TableItem, TableModel } from "./types";
+import type { Column, ColumnGroup, DesignData, DummyRow, Relationship, ScenarioGroup, ScenarioNode, TableIndex, TableItem, TableModel } from "./types";
 
 /** Every column of `items`, nested groups included, in display order. */
 export function itemColumns(items: TableItem[]): Column[] {
@@ -103,9 +103,73 @@ export function scenarioTableIds(data: DesignData, transactionNos: number[]): Se
   return new Set(data.tables.filter((t) => (t.dummyRows ?? []).some((r) => r.txNo !== null && nos.has(r.txNo))).map((t) => t.id));
 }
 
-/** The transaction nos of every scenario in a group (sorted, no duplicates). */
+/** Every scenario group in `items`, at any depth (depth-first, in display order). */
+export function scenarioGroups(items: ScenarioNode[]): ScenarioGroup[] {
+  return items.flatMap((n) => (n.kind === "group" ? [n, ...scenarioGroups(n.items)] : []));
+}
+
+/** Ids of every scenario referenced in `items`, at any depth, in display order. */
+export function scenarioRefIds(items: ScenarioNode[]): string[] {
+  return items.flatMap((n) => (n.kind === "group" ? scenarioRefIds(n.items) : [n.id]));
+}
+
+export function findScenarioGroup(data: DesignData, id: string): ScenarioGroup | undefined {
+  return scenarioGroups(data.scenarioItems ?? []).find((g) => g.id === id);
+}
+
+/** Where a node (scenario ref or group) of the scenario tree is: its list, index there, and the group holding it (null = top level). */
+export function locateScenarioNode(items: ScenarioNode[], id: string, parent: ScenarioGroup | null = null): { list: ScenarioNode[]; index: number; parent: ScenarioGroup | null } | null {
+  const index = items.findIndex((n) => n.id === id);
+  if (index >= 0) return { list: items, index, parent };
+  for (const n of items) {
+    if (n.kind !== "group") continue;
+    const r = locateScenarioNode(n.items, id, n);
+    if (r) return r;
+  }
+  return null;
+}
+
+/** Removes a node from the scenario tree and returns it (undefined if it is not there). */
+export function detachScenarioNode(items: ScenarioNode[], id: string): ScenarioNode | undefined {
+  const at = locateScenarioNode(items, id);
+  return at ? at.list.splice(at.index, 1)[0] : undefined;
+}
+
+/** The group a scenario (or group) is directly in, or null at the top level / when it is not in the tree. */
+export function scenarioParentGroup(data: DesignData, id: string): ScenarioGroup | null {
+  return locateScenarioNode(data.scenarioItems ?? [], id)?.parent ?? null;
+}
+
+/** A node's enclosing groups, outermost first, plus the node itself when it is a group. */
+export function scenarioGroupPath(data: DesignData, id: string): ScenarioGroup[] {
+  const walk = (items: ScenarioNode[], path: ScenarioGroup[]): ScenarioGroup[] | null => {
+    for (const n of items) {
+      if (n.id === id) return n.kind === "group" ? [...path, n] : path;
+      if (n.kind === "group") {
+        const r = walk(n.items, [...path, n]);
+        if (r) return r;
+      }
+    }
+    return null;
+  };
+  return walk(data.scenarioItems ?? [], []) ?? [];
+}
+
+/** The scenario groups depth-first (each group followed by its sub-groups), with their nesting depth (0 = top level). */
+export function scenarioGroupTree(data: DesignData): { group: ScenarioGroup; depth: number }[] {
+  const out: { group: ScenarioGroup; depth: number }[] = [];
+  const walk = (items: ScenarioNode[], depth: number) => {
+    for (const n of items) if (n.kind === "group") { out.push({ group: n, depth }); walk(n.items, depth + 1); }
+  };
+  walk(data.scenarioItems ?? [], 0);
+  return out;
+}
+
+/** The transaction nos of every scenario in a group, sub-groups included (sorted, no duplicates). */
 export function scenarioGroupTxNos(data: DesignData, groupId: string): number[] {
-  const nos = (data.scenarios ?? []).filter((s) => s.groupId === groupId).flatMap((s) => s.transactionNos);
+  const g = findScenarioGroup(data, groupId);
+  const ids = new Set(g ? scenarioRefIds(g.items) : []);
+  const nos = (data.scenarios ?? []).filter((s) => ids.has(s.id)).flatMap((s) => s.transactionNos);
   return [...new Set(nos)].sort((a, b) => a - b);
 }
 

@@ -282,7 +282,7 @@ describe("diagram (grid) layout: everything is a whole number of canvas squares"
 
   it("only the diagram: the detail view and plain layoutTable keep their sizes", () => {
     const t = newTable({ name: "users", items: [newColumn({ name: "id" })] });
-    const data = { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] };
+    const data = { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioItems: [] };
     expect(tableLayout(data, t).grid).toBe(true);
     expect(tableLayout(data, t, { detail: true, descriptionStyle: "column", expandAll: true }).grid).toBe(false);
     expect(layoutTable(t, opts).rows[0].height).toBe(30);

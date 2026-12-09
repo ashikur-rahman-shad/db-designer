@@ -35,8 +35,9 @@ A **design** is one database schema drawn as an ER diagram:
 - Tables can carry hand-written **dummy rows** (sample data). Each row is a numbered step of a **transaction**
   (`txNo`, then `subTxNo` for the order inside it) and can say what it does (`name`, `description`).
 - **Scenarios** are numbered stories made of transactions (a list of `txNo`s): replaying their dummy rows in order shows
-  what the system writes, table by table. Scenarios can be put in **scenario groups** (a title and a description; a
-  scenario is in at most one group).
+  what the system writes, table by table. Scenarios are arranged in an ordered tree, `scenarioItems`, with **scenario
+  groups** (a title and a description) that work like column groups: a group holds an ordered list of scenarios and
+  sub-groups, and a scenario is in one place only.
 - Everything carries **documentation**: the design, every table group, table, column group, column, scenario and scenario group has a `description`.
 - The JSON also stores **how it is drawn**: table positions, widths, colours, line shape and label positions.
 
@@ -48,7 +49,7 @@ Read in this order — the documentation fields are where the intent lives:
 2. `tableGroups[]` (`name`, `description`) — the business areas; `tables[].groupId` says which table belongs to which.
 3. `tables[]` — `name` + `shortDescription` + `description` (detailed), then the `items` (columns). Column `description`, `enumValues` (the allowed vocabulary), `defaultValue` and `check` explain rules.
 4. `relationships[]` — how the tables connect; `label` is a human phrase for the link (e.g. `"places"`: a user *places* orders). Direction: `from` (child, holds the FK) → `to` (parent).
-5. `scenarioGroups[]` and `scenarios[]` — the business stories; follow a scenario's `transactionNos` into the tables' `dummyRows` (sorted by `txNo`, then `subTxNo`) to see each step.
+5. `scenarioItems[]` and `scenarios[]` — the business stories, grouped and ordered by `scenarioItems`; follow a scenario's `transactionNos` into the tables' `dummyRows` (sorted by `txNo`, then `subTxNo`) to see each step.
 
 `regions[]` is deliberately not in that list: it is drawing, not model — see [§3.5.2](#352-regions--background-regions-the-polygon-layer).
 
@@ -68,7 +69,7 @@ Order of `items` is the intended column order. Primary keys (`primaryKey: true`)
   "tables":        [ ... ],        // optional (default: none)
   "relationships": [ ... ],        // optional (default: none)
   "scenarios":     [ ... ],        // optional (default: none)
-  "scenarioGroups":[ ... ]         // optional (default: none)
+  "scenarioItems": [ ... ]         // optional: the scenarios' order and groups (default: every scenario, by number)
 }
 ```
 
@@ -196,17 +197,38 @@ One entry = one **column pair**. A composite foreign key is several entries (the
 | `name` | string | `""` | Short title |
 | `description` | string | `""` | What happens in the scenario |
 | `transactionNos` | integer[] | `[]` | The `txNo`s (of `dummyRows`) in the scenario; sorted, duplicates removed on import |
-| `groupId` | string \| null | `null` | The `scenarioGroups[].id` it belongs to (at most one group). An unknown id becomes `null` |
 
-### 3.5.1 `scenarioGroups[]` — titled sets of scenarios
+A scenario does not say where it is shown: its group and position are given by `scenarioItems`.
+
+### 3.5.1 `scenarioItems[]` — the scenario tree (order and groups)
+
+An ordered list, shown top to bottom in the Scenarios panel, exactly like a table's `items`: each entry is a scenario
+reference or a scenario group, and a group has its own ordered `items` (groups nest to any depth; a group can hold
+scenarios and sub-groups, mixed in any order).
+
+Scenario reference:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | `"scenario"` | |
+| `id` | string | A `scenarios[].id`. Each scenario is referenced **once**: a reference to an unknown scenario, or a second one, is dropped on import |
+
+Scenario group:
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| `kind` | `"group"` | | |
 | `id` | string | random | Unique (a repeated id gets a new one on import) |
 | `name` | string | `""` | The group's title |
 | `description` | string | `""` | What its scenarios have in common |
+| `items` | array | `[]` | Its scenario references and sub-groups, in order |
 
-A group lists no members itself: its scenarios are the ones whose `groupId` is its `id`.
+A scenario missing from `scenarioItems` is added at the end of the top level on import (by number), so a file without
+`scenarioItems` shows every scenario, ungrouped, by number. Selecting a group covers its sub-groups' scenarios too.
+
+*Older files* had a flat `scenarioGroups[]` (`id`, `name`, `description`, optional `parentId`) and a `groupId` on each
+scenario. They are still read: converted into the tree (in each group its sub-groups, then its scenarios by number;
+a dangling link or a cycle puts the group / scenario at the top level).
 
 ### 3.5.2 `regions[]` — background regions (the polygon layer)
 
@@ -259,7 +281,7 @@ These are the invariants the tool relies on (checked by `validateDesignData` in 
 - **Primary-key columns should have `notNull: true`.**
 - A column should be the foreign key of **at most one** relationship.
 - Column groups hold columns only (no nesting). A column lives either at the top level of `items` or inside exactly one group.
-- **Scenario numbers are unique.** A scenario's `groupId` is `null` or the `id` of an existing scenario group.
+- **Scenario numbers are unique.** Every scenario is referenced exactly once in `scenarioItems`, and every reference there names an existing scenario.
 - A `(txNo, subTxNo)` pair is used by **at most one dummy row** in the whole design, and every dummy row has both numbers.
 - **A region has at least 3 corners** that do not all fall on one square of the placement grid, and some area (corners all on one line leave only a border).
 
@@ -270,10 +292,10 @@ These are the invariants the tool relies on (checked by `validateDesignData` in 
 - `format` ≠ `"dbdesigner"` → rejected ("Not a DB Designer JSON file"). Everything else is accepted.
 - **Missing fields get defaults** (tables above). Missing `items` = a table with no columns.
 - `x`, `y`, `width` are snapped to the 10 px grid; `width` has a minimum of 160.
-- A `groupId` that matches no table group becomes `null`; the same for a scenario's `groupId` and the scenario groups. An invalid `labelPos` becomes `null`. `logicalMandatory` is cleaned.
+- A `groupId` that matches no table group becomes `null`; in `scenarioItems`, references to unknown or already listed scenarios are dropped and unlisted scenarios are added at the end. An invalid `labelPos` becomes `null`. `logicalMandatory` is cleaned.
 - `regions[]` is only checked for being drawable: corners snapped, repeated corners dropped, a shape left with fewer than
   3 corners dropped, colours and strengths repaired. Nothing else looks at it.
-- Scenario `transactionNos` are sorted and de-duplicated; a scenario-group `id` used twice gets a new id for the second group.
+- Scenario `transactionNos` are sorted and de-duplicated; a scenario-group `id` used twice (or equal to a scenario's id) gets a new id.
 - **Not repaired:** duplicate ids, relationships pointing at missing tables/columns, duplicate names. They are kept in the data and
   cause silent loss or odd behaviour. This is why [§9](#9-validation-checklist) exists.
 - `height` and `route` are dropped (recomputed, never stored). Other unknown keys on objects are carried along but meaningless — don't add any.
@@ -304,11 +326,11 @@ Each recipe lists *every* place that must change.
 | **Delete a table group** | Remove it from `tableGroups[]` and set `groupId` to `null` on its tables |
 | **Add a dummy row (a step)** | Append to the table's `dummyRows`: new `id`, `txNo` (a new transaction gets the next free number), `subTxNo` (next step of that transaction), `name`, `description`, `action`, and `values` keyed by column id |
 | **Record an update / delete of an existing row** | A dummy row with `action: "update"` (or `"delete"`), `where` naming the row (`id = 100`), and for an update only the changed columns in `values`. Give it a later `txNo` / `subTxNo` than the row that created the record |
-| **Add a scenario** | Append to `scenarios[]`: new `id`, the next unused `number`, `name`, `description`, `transactionNos` (the `txNo`s of its dummy rows), `groupId` (or `null`) |
+| **Add a scenario** | Append to `scenarios[]`: new `id`, the next unused `number`, `name`, `description`, `transactionNos` (the `txNo`s of its dummy rows); then add `{ "kind": "scenario", "id": … }` to `scenarioItems` (or to a group's `items`) where it should be shown |
 | **Add a region** | Append to `regions[]` with `points` (3+ corners, first one *not* repeated), a `label` and a `color`; the body / border translucency defaults are usually right |
-| **Add a scenario group** | Append to `scenarioGroups[]` (`id`, `name` = the title, `description`), then set `groupId` on its scenarios |
-| **Move a scenario to another group** | Change its `groupId` (one group at most; `null` = ungrouped) |
-| **Delete a scenario group** | Remove it from `scenarioGroups[]` and set `groupId` to `null` on its scenarios (they are kept) |
+| **Add a scenario group** | Add `{ "kind": "group", "id": …, "name": …, "description": …, "items": [ … ] }` to `scenarioItems` (or to a group's `items`, for a sub-group) and **move** (not copy) the scenario references into its `items` |
+| **Move a scenario or group** | Remove its entry from its list and insert it into another list (top level or a group's `items`) at the wanted position; a group never into itself or one of its sub-groups |
+| **Delete a scenario group** | Replace it, in its list, by its `items` (its scenarios and sub-groups are kept, in its place) |
 | **Mark a column for the logical view** | `logicalErd: true` (PK/FK columns are shown anyway, per the application's *mandatory logical column properties* setting) |
 | **Constrain values** | `enumValues` for the vocabulary, plus `check` (e.g. `status IN ('new', 'paid')`) if SQL must enforce it |
 | **Document it** | Fill `description` fields; update `design.shortDescription` / `longDescription` when the purpose changes |
@@ -356,7 +378,7 @@ Run through this before returning an edited file. (The same rules are implemente
 - [ ] Primary-key columns have `notNull: true`.
 - [ ] A foreign-key column's `dataType` matches the column it references.
 - [ ] Table names unique; column names unique per table; table-group names unique.
-- [ ] Every table `groupId` is `null` or an existing table group id; every scenario `groupId` is `null` or an existing scenario group id.
+- [ ] Every table `groupId` is `null` or an existing table group id; every scenario appears exactly once in `scenarioItems`.
 - [ ] Scenario numbers are unique; every dummy row has a `txNo` and `subTxNo`, and no pair is used twice.
 - [ ] Every `update` / `delete` dummy row has a `where` (`column = value` terms joined by `AND`); an update's `values` hold only the changed columns.
 - [ ] Every new table/column has a `description`; `design.longDescription` still describes the purpose.
@@ -521,12 +543,15 @@ A small web shop. This block is **parsed and validated by the test suite** (`src
   ],
   "scenarios": [
     {
-      "id": "scn_first_order", "number": 1, "name": "New customer buys", "groupId": "sgr_buying",
+      "id": "scn_first_order", "number": 1, "name": "New customer buys",
       "description": "Ann signs up, orders two units and pays.", "transactionNos": [1, 2, 3]
     }
   ],
-  "scenarioGroups": [
-    { "id": "sgr_buying", "name": "Buying", "description": "From sign-up to payment." }
+  "scenarioItems": [
+    {
+      "kind": "group", "id": "sgr_buying", "name": "Buying", "description": "From sign-up to payment.",
+      "items": [{ "kind": "scenario", "id": "scn_first_order" }]
+    }
   ]
 }
 ```

@@ -42,7 +42,7 @@ function design(): DesignData {
     dummyRows: [newDummyRow({ txNo: 1, subTxNo: 2, values: { [aid.id]: "10", [acust.id]: "1" } })],
   });
   return {
-    tableGroups: [], regions: [], scenarios: [], scenarioGroups: [],
+    tableGroups: [], regions: [], scenarios: [], scenarioItems: [],
     tables: [customer, account],
     relationships: [newRelationship({ fromTableId: account.id, fromColumnId: acust.id, toTableId: customer.id, toColumnId: cid.id, onDelete: "CASCADE" })],
   };

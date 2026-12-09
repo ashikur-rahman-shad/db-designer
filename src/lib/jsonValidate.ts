@@ -1,6 +1,6 @@
 import { allColumns, allGroups, findColumn, isUniqueColumn } from "@/domain/model";
 import { MIN_REGION_POINTS, polygonArea } from "@/domain/region";
-import type { DesignData } from "@/domain/types";
+import type { DesignData, ScenarioNode } from "@/domain/types";
 
 /**
  * Consistency check for a design (e.g. one edited by hand or by an AI). The importer is forgiving and does NOT
@@ -78,11 +78,20 @@ export function validateDesignData(data: DesignData): string[] {
     if (polygonArea(r.points) === 0 && r.points.length >= MIN_REGION_POINTS) warn(`region ${r.id} has no area (its corners are on one line), so nothing is visible but its border`);
   }
   const scenarioNos = new Set<number>();
-  const scenarioGroupIds = new Set<string>();
-  for (const g of data.scenarioGroups ?? []) { unique(g.id, `scenario group "${g.name}"`); scenarioGroupIds.add(g.id); }
+  const scenarioIds = new Set((data.scenarios ?? []).map((sc) => sc.id));
+  const placed = new Set<string>();
+  const walkScenarioItems = (items: ScenarioNode[]) => {
+    for (const n of items ?? []) {
+      if (n.kind === "group") { unique(n.id, `scenario group "${n.name}"`); walkScenarioItems(n.items); continue; }
+      if (!scenarioIds.has(n.id)) warn(`scenarioItems: a reference to scenario ${n.id}, which does not exist (it is dropped)`);
+      else if (placed.has(n.id)) warn(`scenarioItems: scenario ${n.id} is listed more than once (only its first place is kept)`);
+      placed.add(n.id);
+    }
+  };
+  walkScenarioItems(data.scenarioItems ?? []);
   for (const sc of data.scenarios ?? []) {
     unique(sc.id, `scenario #${sc.number}`);
-    if (sc.groupId && !scenarioGroupIds.has(sc.groupId)) warn(`scenario #${sc.number}: its group ${sc.groupId} does not exist (it is shown ungrouped)`);
+    if (!placed.has(sc.id)) warn(`scenario #${sc.number} is not in scenarioItems (it is added at the end of the top level)`);
     if (scenarioNos.has(sc.number)) err(`two scenarios have number ${sc.number} (scenario numbers must be unique)`);
     scenarioNos.add(sc.number);
   }

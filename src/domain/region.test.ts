@@ -345,7 +345,7 @@ describe("region corners from the right-click menu, and edge dragging", () => {
   });
 
   it("store: addRegionPointAt inserts the corner and returns its index", () => {
-    useEditor.setState({ data: { tableGroups: [], tables: [], relationships: [], regions: [newRegion({ id: "r", points: sq })], scenarios: [], scenarioGroups: [] }, viewing: null });
+    useEditor.setState({ data: { tableGroups: [], tables: [], relationships: [], regions: [newRegion({ id: "r", points: sq })], scenarios: [], scenarioItems: [] }, viewing: null });
     expect(useEditor.getState().addRegionPointAt("r", { x: 370, y: 205 })).toBe(2);
     expect(useEditor.getState().data.regions[0].points).toHaveLength(5);
     expect(useEditor.getState().addRegionPointAt("r", { x: 0, y: 0 })).toBeNull();

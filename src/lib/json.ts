@@ -36,7 +36,7 @@ export function exportJson(meta: DesignMeta, data: DesignData, settings: DesignS
       };
     }),
     scenarios: data.scenarios,
-    scenarioGroups: data.scenarioGroups,
+    scenarioItems: data.scenarioItems,
   };
   return JSON.stringify(out, null, 2);
 }
@@ -53,7 +53,7 @@ export function parseJson(text: string): { meta: Partial<DesignMeta>; data: Desi
   // A `settings` block (files from older versions) is ignored: settings are application-wide.
   const tables = Array.isArray(raw.tables) ? raw.tables.map(({ height: _h, ...t }: Record<string, unknown>) => t) : raw.tables;
   const relationships = Array.isArray(raw.relationships) ? raw.relationships.map(({ route: _r, ...r }: Record<string, unknown>) => r) : raw.relationships;
-  return { meta, data: normalizeDesignData({ tableGroups: raw.tableGroups, tables, regions: raw.regions, relationships, scenarios: raw.scenarios, scenarioGroups: raw.scenarioGroups }) };
+  return { meta, data: normalizeDesignData({ tableGroups: raw.tableGroups, tables, regions: raw.regions, relationships, scenarios: raw.scenarios, scenarioItems: raw.scenarioItems, scenarioGroups: raw.scenarioGroups } as Parameters<typeof normalizeDesignData>[0]) };
 }
 
 export function parseAnyImport(

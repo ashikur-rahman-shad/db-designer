@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { transactionNumbers, transactionRows } from "@/domain/model";
+import { scenarioParentGroup, transactionNumbers, transactionRows } from "@/domain/model";
 import type { Scenario } from "@/domain/types";
 import { useEditor } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
@@ -9,6 +9,7 @@ import { SelectInput } from "../atoms/SelectInput";
 import { TextArea } from "../atoms/TextArea";
 import { TextInput } from "../atoms/TextInput";
 import { Field } from "../molecules/Field";
+import { ScenarioGroupOptions } from "./ScenarioGroupPropertiesPanel";
 
 /** Properties panel for a scenario: the only place a scenario is edited (the Scenarios panel and its view are read-only). */
 export function ScenarioPropertiesPanel({ sc }: { sc: Scenario }) {
@@ -23,6 +24,7 @@ export function ScenarioPropertiesPanel({ sc }: { sc: Scenario }) {
   const numberError = draft === null ? null : draftNo === null ? "Type a whole number." : taken(draftNo) ? `Scenario #${draftNo} already exists.` : null;
   const has = (n: number) => sc.transactionNos.includes(n);
   const setTx = (nos: number[]) => st.updateScenario(sc.id, { transactionNos: nos });
+  const groupId = scenarioParentGroup(data, sc.id)?.id ?? null;
   const empty = sc.transactionNos.filter((n) => transactionRows(data, n).length === 0);
 
   const addTyped = () => {
@@ -60,20 +62,21 @@ export function ScenarioPropertiesPanel({ sc }: { sc: Scenario }) {
       <Field label="Group">
         <div className="flex gap-1">
           <SelectInput
-            value={sc.groupId ?? ""} aria-label="Scenario group"
+            value={groupId ?? ""} aria-label="Scenario group"
             onChange={(e) => {
-              if (e.target.value !== "__new") return st.updateScenario(sc.id, { groupId: e.target.value || null });
-              const gid = st.addScenarioGroup();
-              st.updateScenario(sc.id, { groupId: gid });
+              // Moving to another group puts it at the end of that group.
+              if (e.target.value !== "__new") return st.moveScenarioNode(sc.id, e.target.value || null, null);
+              const gid = st.addScenarioGroup(groupId);
+              st.moveScenarioNode(sc.id, gid, null);
               st.select({ type: "scenarioGroup", id: gid });
             }}
           >
             <option value="">— none —</option>
-            {data.scenarioGroups.map((g) => <option key={g.id} value={g.id}>{g.name || "untitled group"}</option>)}
+            <ScenarioGroupOptions data={data} />
             <option value="__new">＋ New group…</option>
           </SelectInput>
-          {sc.groupId && (
-            <Button size="sm" onClick={() => st.select({ type: "scenarioGroup", id: sc.groupId! })} title="Edit the group">Edit</Button>
+          {groupId && (
+            <Button size="sm" onClick={() => st.select({ type: "scenarioGroup", id: groupId })} title="Edit the group">Edit</Button>
           )}
         </div>
       </Field>

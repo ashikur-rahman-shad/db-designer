@@ -21,7 +21,7 @@ function design(): DesignData {
     relationships: [newRelationship({ fromTableId: orders.id, fromColumnId: uid.id, toTableId: users.id, toColumnId: id.id, onDelete: "CASCADE", label: "places" })],
     regions: [],
     scenarios: [],
-    scenarioGroups: [],
+    scenarioItems: [],
   };
 }
 

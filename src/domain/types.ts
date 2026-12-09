@@ -112,7 +112,10 @@ export interface DummyRow {
 export type DummyAction = "create" | "update" | "delete";
 export const DUMMY_ACTIONS: readonly DummyAction[] = ["create", "update", "delete"];
 
-/** A named story made of transactions (by transaction number of the dummy data). */
+/**
+ * A named story made of transactions (by transaction number of the dummy data). Where it sits (its group, its
+ * position) is not stored here: `DesignData.scenarioItems` holds the ordered tree, with a `ScenarioRef` for it.
+ */
 export interface Scenario {
   id: string;
   /** Unique among the scenarios of a design. */
@@ -121,17 +124,28 @@ export interface Scenario {
   description: string;
   /** Transaction numbers in the scenario (kept sorted, no duplicates). */
   transactionNos: number[];
-  /** The scenario group it belongs to (a scenario is in at most one group). */
-  groupId: string | null;
 }
 
-/** A titled set of scenarios (e.g. "Onboarding"); its scenarios point to it with `groupId`. */
+/** A scenario's place in the scenario tree: points to `DesignData.scenarios[].id`. Every scenario has exactly one. */
+export interface ScenarioRef {
+  kind: "scenario";
+  id: string;
+}
+
+/**
+ * A titled set of scenarios (e.g. "Onboarding"). Like a column group: it holds an ordered list of scenarios and
+ * sub-groups (groups may contain groups), in display order.
+ */
 export interface ScenarioGroup {
+  kind: "group";
   id: string;
   /** The group's title. */
   name: string;
   description: string;
+  items: ScenarioNode[];
 }
+
+export type ScenarioNode = ScenarioRef | ScenarioGroup;
 
 /**
  * A background region: an irregular polygon drawn on its own layer between the blank canvas and the tables, to mark
@@ -292,8 +306,10 @@ export interface DesignData {
   /** Background regions (the polygon layer), in paint order: later ones are drawn over earlier ones. */
   regions: Region[];
   relationships: Relationship[];
+  /** The scenarios' content (number, name, transactions); their order and grouping are in `scenarioItems`. */
   scenarios: Scenario[];
-  scenarioGroups: ScenarioGroup[];
+  /** Ordered tree of scenario groups and scenario refs (top level first), like a table's `items`. */
+  scenarioItems: ScenarioNode[];
 }
 
 export interface DesignMeta {
