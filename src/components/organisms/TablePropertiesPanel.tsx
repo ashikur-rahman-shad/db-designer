@@ -183,9 +183,13 @@ export function TablePropertiesPanel({ table }: { table: TableModel }) {
         <Field label="Table name">
           <TextInput value={table.name} onChange={(e) => st.updateTable(table.id, { name: e.target.value })} className="mono font-semibold" />
         </Field>
-        <Field label="Description">
-          <TextArea value={table.description} onChange={(e) => st.updateTable(table.id, { description: e.target.value })} placeholder="What does this table store?" />
+        <Field label="Short description">
+          <TextInput value={table.shortDescription} onChange={(e) => st.updateTable(table.id, { shortDescription: e.target.value })} placeholder="One line: what does this table store?" />
         </Field>
+        <Field label="Detailed description">
+          <TextArea value={table.description} onChange={(e) => st.updateTable(table.id, { description: e.target.value })} placeholder="The details: rules, lifecycle, where the data comes from…" />
+        </Field>
+        <p className="-mt-1.5 text-xs text-slate-400">The diagram shows the short description; the table view shows both.</p>
         <Field label="Color">
           <ColorPicker value={table.color} onChange={(color) => st.updateTable(table.id, { color })} />
         </Field>

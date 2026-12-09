@@ -193,11 +193,12 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
             <div
               key={row.id}
               onPointerDown={(e) => onSelect?.({ kind: "table" }, e)}
-              className={`absolute bg-black/[0.04] px-3 pt-1.5 text-[11px] italic text-slate-600 ${cards ? "rounded-md" : ""}`}
+              className={`absolute bg-black/[0.04] px-3 pt-1.5 text-[11px] text-slate-600 ${cards ? "rounded-md" : ""}`}
               style={{ ...pos, ...(cards ? { top: row.top + GAP, height: row.height - 2 * GAP } : {}), left: 0, right: 0, ...preStyle }}
-              title={table.description}
+              title={row.longLines.length ? undefined : [table.shortDescription, table.description].filter((x) => x?.trim()).join("\n\n") || undefined}
             >
-              {mark(row.lines.join("\n"), q)}
+              {row.lines.length > 0 && <div className={row.longLines.length ? "font-medium text-slate-700" : "italic"}>{mark(row.lines.join("\n"), q)}</div>}
+              {row.longLines.length > 0 && <div className="italic" style={row.lines.length ? { marginTop: LINE_H / 2 } : undefined}>{mark(row.longLines.join("\n"), q)}</div>}
             </div>
           );
         }

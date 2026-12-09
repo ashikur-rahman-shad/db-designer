@@ -60,6 +60,9 @@ export interface TableIndex {
 export interface TableModel {
   id: string;
   name: string;
+  /** One-line summary: the only description the diagram (canvas) shows. */
+  shortDescription: string;
+  /** The detailed description (shown in the table view, the data dictionary and the SQL export). */
   description: string;
   color: string;
   /** Table group this table belongs to (id into `DesignData.tableGroups`), or null. */

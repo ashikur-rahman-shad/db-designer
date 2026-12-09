@@ -79,7 +79,13 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 
 ### Tables
 - Create, rename, delete, drag on the canvas (snaps to the 40px placement grid), set width.
-- Extra fields: **description**, **color**.
+- Extra fields: **short description**, **detailed description**, **color**.
+  - The diagram (canvas table, SVG / draw.io export) shows only the **short** description (with *Show descriptions*); hovering
+    the table's description line shows both. The **table view** (detail) shows the short description, then the detailed one.
+  - The data dictionary lists the short description in its overview and both (short as a quote line) in the table's section;
+    SQL writes the short one as `-- @table.short:` and the detailed one as the comment lines under `CREATE TABLE`
+    (native `COMMENT ON TABLE` uses the detailed one, or the short one if there is no detailed one).
+  - Existing designs: their table description is kept as the **detailed** description; the short one starts empty.
 
 ### Columns
 - Fields: `name`, `dataType`, **primary key**, **foreign key** (a reference to another table's column; drawn as a line),

@@ -63,7 +63,10 @@ export function CanvasContextMenu() {
               <Field label="Name">
                 <TextInput className="mono" value={table.name} onChange={(e) => st.updateTable(table.id, { name: e.target.value })} autoFocus />
               </Field>
-              <Field label="Description">
+              <Field label="Short description">
+                <TextInput value={table.shortDescription} onChange={(e) => st.updateTable(table.id, { shortDescription: e.target.value })} />
+              </Field>
+              <Field label="Detailed description">
                 <TextArea rows={2} value={table.description} onChange={(e) => st.updateTable(table.id, { description: e.target.value })} />
               </Field>
               <Field label="Colour">

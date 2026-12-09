@@ -12,7 +12,7 @@ export const columnMatches = (c: Column, q: string) => has(c.name, q) || has(c.d
 export const groupMatches = (g: ColumnGroup, q: string) => has(g.name, q) || has(g.description, q);
 /** A relationship line matches by its label text. */
 export const labelMatches = (label: string, q: string) => has(label, q);
-export const tableNameMatches = (t: TableModel, q: string) => has(t.name, q) || has(t.description, q);
+export const tableNameMatches = (t: TableModel, q: string) => has(t.name, q) || has(t.shortDescription ?? "", q) || has(t.description, q);
 
 /** A table matches when its name / description or any of its columns / groups does. */
 export function tableMatches(t: TableModel, q: string): boolean {

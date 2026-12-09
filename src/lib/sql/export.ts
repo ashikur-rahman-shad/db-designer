@@ -231,8 +231,11 @@ function tableSql(t: TableModel, o: SqlExportOptions): string {
     lines.push(r.note ? `${sql.length <= NOTE_ALIGN_MAX ? sql.padEnd(align) : sql} -- ${r.note}` : sql);
   });
 
-  const mysqlTableComment = d === "mysql" && o.nativeComments && o.tableDescriptions && t.description.trim() ? ` COMMENT=${lit(t.description.trim())}` : "";
+  // A native table comment holds the detailed description (or the short one when there is no detailed one).
+  const nativeDesc = (t.description.trim() || (t.shortDescription ?? "").trim());
+  const mysqlTableComment = d === "mysql" && o.nativeComments && o.tableDescriptions && nativeDesc ? ` COMMENT=${lit(nativeDesc)}` : "";
   return [
+    ...(o.tableDescriptions ? tagLines("table.short", t.shortDescription) : []),
     ...(o.colors && t.color ? [`-- @table.color: ${t.color}`] : []),
     `CREATE TABLE ${q(d, t.name)} (`,
     ...(o.tableDescriptions ? plainLines(t.description, "  ") : []), // the description follows the table line
@@ -255,7 +258,8 @@ function nativeCommentSql(t: TableModel, o: SqlExportOptions): string[] {
   if (!o.nativeComments || o.dialect === "mysql") return [];
   const d = o.dialect;
   const out: string[] = [];
-  if (o.tableDescriptions && t.description.trim()) out.push(`COMMENT ON TABLE ${q(d, t.name)} IS ${lit(t.description.trim())};`);
+  const tableDesc = t.description.trim() || (t.shortDescription ?? "").trim();
+  if (o.tableDescriptions && tableDesc) out.push(`COMMENT ON TABLE ${q(d, t.name)} IS ${lit(tableDesc)};`);
   if (o.columnDescriptions) {
     for (const c of allColumns(t)) {
       if (c.description.trim()) out.push(`COMMENT ON COLUMN ${q(d, t.name)}.${q(d, c.name)} IS ${lit(c.description.trim())};`);

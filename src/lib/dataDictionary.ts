@@ -75,6 +75,8 @@ function tableBlocks(t: TableModel, data: DesignData): MdBlock[] {
   const blocks: MdBlock[] = [];
   const add = (md: string) => blocks.push({ md });
   add(`### ${tableTitle(t)}`);
+  // Like the design's own descriptions: the short one as a quote line, then the detailed one.
+  if (t.shortDescription?.trim()) add(`> ${t.shortDescription.trim().replace(/\r?\n/g, " ")}`);
   if (t.description.trim()) add(t.description.trim());
   const hasGroups = t.items.some((i) => i.kind === "group");
   if (allColumns(t).length === 0) { add("*No columns.*"); return blocks; }
@@ -165,7 +167,8 @@ export function buildDataDictionary(meta: DesignMeta, data: DesignData, _date = 
     const tableRow = (t: TableModel) => [
       `[${t.name.replace(/[[\]|]/g, "\\$&")}](#${slug(tableTitle(t))})`,
       plural(allColumns(t).length, "column"),
-      cell(t.description),
+      // The overview lists the short description (the detailed one is in the table's own section).
+      cell(t.shortDescription?.trim() || t.description),
     ];
     const rows: string[][] = [];
     if (data.tableGroups.length) {

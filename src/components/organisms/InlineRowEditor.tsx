@@ -253,9 +253,13 @@ export function TableHeaderEditor({ table, onDone, onHeight, onEditColumn }: Com
           </SelectInput>
         </label>
       </div>
+      <input
+        value={table.shortDescription} onChange={(e) => st.updateTable(table.id, { shortDescription: e.target.value })}
+        placeholder="Short description (shown on the diagram)" aria-label="Short description" className={`${input} text-slate-900`}
+      />
       <textarea
         rows={2} value={table.description} onChange={(e) => st.updateTable(table.id, { description: e.target.value })}
-        placeholder="Table description" aria-label="Table description" className={`${input} resize-y text-slate-900`}
+        placeholder="Detailed description" aria-label="Detailed description" className={`${input} resize-y text-slate-900`}
       />
       <div className="flex flex-wrap gap-1">
         <Button size="sm" onClick={() => onEditColumn(st.addColumn(table.id))} title="Add a column at the end of the table and edit it">+ Column</Button>

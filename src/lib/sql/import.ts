@@ -181,7 +181,7 @@ export function parseSql(sql: string): ImportResult {
     if (!isP(peek(), "(")) { warnings.push(`Skipped CREATE TABLE ${name}: no column list`); skipStatement(); return; }
     i++;
 
-    const table = newTable({ name, items: [], description: top.get("table.description") ?? "" });
+    const table = newTable({ name, items: [], shortDescription: top.get("table.short") ?? "", description: top.get("table.description") ?? "" });
     const color = top.get("table.color");
     table.color = color && /^#[0-9a-f]{3,8}$/i.test(color.trim()) ? color.trim() : DEFAULT_SETTINGS.defaultTableColor;
     const groupName = top.get("table.group")?.trim();

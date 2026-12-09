@@ -17,7 +17,7 @@ It is the richest format: it keeps everything — structure, documentation, diag
    `relationships[]` entry has it as `fromColumnId`. To add or remove a foreign key, add or remove that entry.
 5. **Keep references valid.** The importer does **not** reject a broken reference; it silently drops it from the diagram and the SQL.
    When you delete a table or column, also delete every relationship that mentions it.
-6. **Document what you add.** Give every new table and column a meaningful `description` (this is what people and the data dictionary read).
+6. **Document what you add.** Give every new table a `shortDescription` (one line) and a `description` (the details), and every column a meaningful `description` (this is what people and the data dictionary read).
    If the purpose of the design changes, update `design.longDescription`.
 7. **Leave computed fields out** (`tables[].height`, `relationships[].route`) — they are ignored on import and recomputed.
 8. **Place new tables on free space** on the 10 px grid (see [§7](#7-diagram-layout)).
@@ -46,7 +46,7 @@ Read in this order — the documentation fields are where the intent lives:
 
 1. `design.name`, `design.shortDescription`, `design.longDescription` — what system this is and why it exists.
 2. `tableGroups[]` (`name`, `description`) — the business areas; `tables[].groupId` says which table belongs to which.
-3. `tables[]` — `name` + `description`, then the `items` (columns). Column `description`, `enumValues` (the allowed vocabulary), `defaultValue` and `check` explain rules.
+3. `tables[]` — `name` + `shortDescription` + `description` (detailed), then the `items` (columns). Column `description`, `enumValues` (the allowed vocabulary), `defaultValue` and `check` explain rules.
 4. `relationships[]` — how the tables connect; `label` is a human phrase for the link (e.g. `"places"`: a user *places* orders). Direction: `from` (child, holds the FK) → `to` (parent).
 5. `regions[]` — how the author carved the diagram up into areas; a region's `label` / `description` names the part of the
    system the tables inside it belong to (informally: nothing in the data links them).
@@ -102,7 +102,8 @@ Types: `string`, `number`, `boolean`, `null`. "Default" is what the importer use
 |---|---|---|---|
 | `id` | string | random | **Unique.** Referenced by relationships. **Always provide it** |
 | `name` | string | `"new_table"` | SQL table name. Unique in the design |
-| `description` | string | `""` | What the table stores |
+| `shortDescription` | string | `""` | One line: what the table stores. The **only** table description the diagram shows |
+| `description` | string | `""` | The detailed description (rules, lifecycle, sources). Shown in the table view (with the short one), the data dictionary and the SQL export. Files from before `shortDescription` existed keep their text here |
 | `color` | string `#rrggbb` | `"#3b82f6"` | Header colour (the body gets a light tint of it) |
 | `groupId` | string \| null | `null` | `id` of a table group. A value that matches no group is reset to `null` |
 | `x`, `y` | number | `0` | Top-left corner on the canvas, px. **Snapped to the 10 px grid on import** |
@@ -378,7 +379,8 @@ A small web shop. This block is **parsed and validated by the test suite** (`src
     {
       "id": "tbl_users",
       "name": "users",
-      "description": "Registered customers.",
+      "shortDescription": "Registered customers.",
+      "description": "One row per person who signed up; deleted accounts are anonymised, never removed.",
       "color": "#ef4444",
       "groupId": "tg_customers",
       "x": 60,

@@ -71,6 +71,7 @@ export function newTable(partial: Partial<TableModel> = {}): TableModel {
   return {
     id: uid("tbl"),
     name: "new_table",
+    shortDescription: "",
     description: "",
     color: DEFAULT_SETTINGS.defaultTableColor,
     groupId: null,
@@ -250,6 +251,9 @@ export function normalizeDesignData(raw: Partial<DesignData> | undefined): Desig
   const tables = (raw?.tables ?? []).map((t) => ({
     ...newTable(),
     ...t,
+    // Older designs have only `description`: it stays the detailed description; the short one starts empty.
+    shortDescription: typeof t.shortDescription === "string" ? t.shortDescription : "",
+    description: typeof t.description === "string" ? t.description : "",
     indexes: [] as TableIndex[],
     groupId: t.groupId && groupIds.has(t.groupId) ? t.groupId : null,
     x: snapPos(t.x ?? 0),

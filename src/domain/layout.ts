@@ -16,7 +16,8 @@ const DESC_MIN = 80;
 export const rowHeight = (lines: number, pad = 16) => Math.ceil((Math.max(1, lines) * LINE_H + pad) / GRID) * GRID;
 
 export type LayoutRow =
-  | { type: "tabledesc"; id: string; top: number; height: number; lines: string[] }
+  /** The table's descriptions: `lines` = the short one; `longLines` = the detailed one (table view only, else empty). */
+  | { type: "tabledesc"; id: string; top: number; height: number; lines: string[]; longLines: string[] }
   | {
       type: "group"; id: string; top: number; height: number; collapsed: boolean; hiddenCount: number; descLines: string[];
       /** Number of enclosing groups shown (0 = a table-level group). */
@@ -274,10 +275,17 @@ export function layoutTable(table: TableModel, opts: LayoutOptions): TableLayout
   const anchorFor = (top: number, h: number) => snap(top + h / 2);
   let y = HEADER_H;
 
-  if (opts.showDescriptions && table.description.trim()) {
-    const lines = wrapText(table.description, width - 24, 11);
-    const height = rowHeight(lines.length, 12);
-    rows.push({ type: "tabledesc", id: "tabledesc", top: y, height, lines });
+  // The diagram shows the short description only; the table view (`detail`) shows the detailed one under it too.
+  const shortDesc = (table.shortDescription ?? "").trim();
+  const longDesc = opts.detail ? (table.description ?? "").trim() : "";
+  if (opts.showDescriptions && (shortDesc || longDesc)) {
+    const lines = shortDesc ? wrapText(shortDesc, width - 24, 11) : [];
+    const longLines = longDesc ? wrapText(longDesc, width - 24, 11) : [];
+    // A half-line gap between the two.
+    const gap = lines.length && longLines.length ? LINE_H / 2 : 0;
+    const n = lines.length + longLines.length;
+    const height = rowHeight(n, 12 + gap);
+    rows.push({ type: "tabledesc", id: "tabledesc", top: y, height, lines, longLines });
     y += height;
   }
 
