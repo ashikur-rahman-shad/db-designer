@@ -187,13 +187,17 @@ function tableSql(t: TableModel, o: SqlExportOptions): string {
     rows.push(columnRow(c, singlePk, o, block));
   };
 
-  // A table-level group with everything in it (sub-groups included) is one block. A sub-group's header names its
-  // path (`-- @group A > B`); a parent's columns after a sub-group follow one `-- @group.end` per level closed.
+  // Every group is its own block, at any depth, so a blank line sets it off from what came before: between two
+  // sub-groups as much as between two top-level ones. A sub-group's header names its path (`-- @group A > B`), which
+  // re-opens its ancestors on import, so the blank line costs the nesting nothing. A parent's own columns resuming
+  // after a sub-group follow one `-- @group.end` per level closed and stay in the sub-group's block — only the
+  // markers put them back in the parent, and a blank line there would end the parent too.
   let openDepth = 0; // groups open after the last row written
   let pending: string[] = []; // header lines for the next row
   const push = (r: Row) => { r.head = [...pending, ...r.head]; pending = []; rows.push(r); };
   const writeGroup = (g: ColumnGroup, path: string[]) => {
     const names = [...path, g.name];
+    block++;
     pending.push(`  -- @group ${names.join(" > ")}`, ...plainLines(g.description, "  "));
     openDepth = names.length;
     if (g.items.length === 0) push({ block, head: [], text: "", note: "" });
@@ -206,7 +210,6 @@ function tableSql(t: TableModel, o: SqlExportOptions): string {
   for (const item of t.items) {
     if (item.kind === "column") { ungrouped(item); continue; }
     if (!o.columnGroups) { itemColumns(item.items).forEach(ungrouped); continue; }
-    block++;
     open = false;
     writeGroup(item, []);
   }

@@ -312,6 +312,34 @@ describe("version stamp and single-table export", () => {
 });
 
 describe("nested column groups", () => {
+  const meta = { name: "D", shortDescription: "", longDescription: "" };
+
+  it("sets every group off with a blank line, nested ones included, and still round-trips", () => {
+    const t = newTable({ name: "t", items: [
+      newColumn({ name: "id" }),
+      newGroup({ name: "A", items: [
+        newColumn({ name: "a1" }),
+        newGroup({ name: "B", items: [newColumn({ name: "b1" })] }),
+        newGroup({ name: "C", items: [newColumn({ name: "c1" })] }),
+        newColumn({ name: "a2" }),
+      ] }),
+      newGroup({ name: "D", items: [newColumn({ name: "d1" })] }),
+    ] });
+    const sql = exportSql(meta, { tableGroups: [], tables: [t], regions: [], relationships: [], scenarios: [], scenarioGroups: [] });
+    const lineBefore = (header: string) => sql.split("\n")[sql.split("\n").findIndex((l) => l.includes(header)) - 1];
+    // Every group header has an empty line above it — the nested ones as much as the top-level ones.
+    for (const header of ["-- @group A", "-- @group A > B", "-- @group A > C", "-- @group D"]) {
+      expect(lineBefore(header)).toBe("");
+    }
+    // A parent's own column after a sub-group is put back by the marker, so no blank line there (it would end A).
+    expect(lineBefore(`"a2"`)).toContain("@group.end");
+    // The structure survives the extra blank lines: the path re-opens A for B and C.
+    const shape = (items: TableItem[]): unknown[] => items.map((i) => (i.kind === "group" ? { [i.name]: shape(i.items) } : i.name));
+    expect(shape(parseSql(sql).data.tables[0].items)).toEqual([
+      "id", { A: ["a1", { B: ["b1"] }, { C: ["c1"] }, "a2"] }, { D: ["d1"] },
+    ]);
+  });
+
   it("round trip: `@group A > B` paths and `@group.end` back to the parent", () => {
     const [a1, b1, c1, a2, top] = ["a1", "b1", "c1", "a2", "top"].map((name) => newColumn({ name, dataType: "INTEGER" }));
     const C = newGroup({ name: "C", items: [c1] });

@@ -213,17 +213,25 @@ export function parseSql(sql: string): ImportResult {
         case "group": // `-- @group Name` or `-- @group Name (collapsed)`; `@group.begin: Name` is the older spelling
         case "group.begin": {
           const m = /^(.*?)\s*\(collapsed\)\s*$/i.exec(d.value);
-          // `A > B > C`: a group inside the open groups A and B (reused when they are the ones open; otherwise
-          // created). The last name is always a new group.
+          // `A > B > C`: a new group C inside A and B. The path names its ancestors, so they are re-opened whichever
+          // way they were closed — still open from the last header, or ended by the blank line that sets one
+          // sub-group off from the next. Only a name that names no group yet creates one.
           const path = (m ? m[1] : d.value).split(">").map((x) => x.trim());
+          const parents = path.slice(0, -1);
           let k = 0;
-          while (k < path.length - 1 && k < stack.length && stack[k].name === path[k]) k++;
+          while (k < parents.length && k < stack.length && stack[k].name === parents[k]) k++;
           stack = stack.slice(0, k);
-          for (const name of path.slice(k)) {
-            const g = newGroup({ name: name || "group", collapsed: !!m });
-            (openGroup()?.items ?? table.items).push(g);
-            stack.push(g);
+          for (const name of parents.slice(k)) {
+            const siblings = openGroup()?.items ?? table.items;
+            const existing = [...siblings].reverse().find((it): it is ColumnGroup => it.kind === "group" && it.name === name);
+            if (existing) { stack.push(existing); continue; }
+            const made = newGroup({ name: name || "group" });
+            siblings.push(made);
+            stack.push(made);
           }
+          const leaf = newGroup({ name: path[path.length - 1] || "group", collapsed: !!m });
+          (openGroup()?.items ?? table.items).push(leaf);
+          stack.push(leaf);
           pend.clear(); // clear any stale column tags
           break;
         }

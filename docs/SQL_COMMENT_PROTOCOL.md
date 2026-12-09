@@ -13,7 +13,7 @@ tag at all: *where* a comment is written says what it describes.
 | `-- text` lines | **right after the `CREATE TABLE … (` line**, followed by a blank line | Table description (several lines = several lines of text) |
 | `-- @table.color: #rrggbb` | directly above `CREATE TABLE` | Header color |
 | `-- @group <name>` (or `--@group <name>`) | inside `CREATE TABLE`, before the group's first column | Starts a **column group** (the collapsed state is a view setting and is not written to SQL) |
-| `-- @group <outer> > <inner>` | inside a group, before the sub-group's first column | Starts a **sub-group** (groups can be nested): the path names the open groups it sits in, outermost first. Open groups whose names match the path are reused; the rest of the path is created |
+| `-- @group <outer> > <inner>` | inside a group, before the sub-group's first column | Starts a **sub-group** (groups can be nested): the path names the groups it sits in, outermost first. Those are reused — the ones still open, or else the ones of that name already written in this table, so a blank line between two sub-groups does not break the nesting — and only a name that names no group yet creates one. The last name is always a new group |
 | `-- @group.end` | inside a sub-group, before the parent's next column | Closes the innermost open group: the columns that follow belong to its parent again (one line per level closed) |
 | `-- text` lines | directly under `-- @group` | Group description |
 | `-- text` lines | **directly above** an `ALTER TABLE … FOREIGN KEY` | Annotation (label) on the relationship line |
@@ -26,10 +26,13 @@ tag at all: *where* a comment is written says what it describes.
 | `-- @design.name` / `@design.short` / `@design.long` | file header | Design name, short and long description (repeat the tag for more lines) |
 
 - **A column group ends at the first blank line** (or at the closing `)`), with all its sub-groups. Columns written after a
-  blank line are ungrouped. A table-level group with everything in it is written without blank lines; inside it, `-- @group A > B`
-  opens a sub-group and `-- @group.end` returns to the parent. A group name should not contain ` > `.
-- **Spacing.** One blank line is written after the table's description (or after the `CREATE TABLE … (` line), between column
-  groups, and after every relationship. **Two empty lines** separate tables, table groups and the other top-level blocks. The
+  blank line are ungrouped — *unless* the next line is a `-- @group A > B` header, whose path re-opens the groups it names
+  (`A` here), which is how a sub-group can be set off by a blank line without leaving its parent. `-- @group.end` returns to
+  the parent for its own columns, and because only the markers do that, no blank line is written before them. A group name
+  should not contain ` > `.
+- **Spacing.** One blank line is written after the table's description (or after the `CREATE TABLE … (` line) and **before
+  every column-group header, nested ones included**, so each group stands apart from what comes before it; one after every
+  relationship. **Two empty lines** separate tables, table groups and the other top-level blocks. The
   importer does not need any of them except the blank line that ends a column group (and the one that closes a table description).
 - **Table groups by position.** Each group is written as its header, then its tables (kept together), then two empty lines,
   the separator line and two more empty lines. Tables without a group come last, after the final separator. No
