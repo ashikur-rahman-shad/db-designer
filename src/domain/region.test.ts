@@ -3,9 +3,10 @@ import { newRegion, normalizeRegions } from "./factory";
 import {
   MIN_REGION_POINTS, boundaryPoint, boxCrossesOutline, canvasPaintMode, cleanPoints, closestOnSegment, distance, edgeMidpoints,
   nearestEdge, openPath, perimeter, placeRegionLabel, pointInPolygon, polygonArea, polygonCentroid, regionBbox, regionLabelLayout,
-  regionLabelPlacementAt, regionPaint, regionPath, regionsAt, rgba, translatePoints,
+  regionLabelPlacementAt, regionPaint, regionPath, regionsAt, rgba, translateEdge, translatePoints, withCornerAt,
 } from "./region";
 import type { Point } from "./types";
+import { useEditor } from "@/store/editorStore";
 
 const square: Point[] = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
 /** An L shape: proof that the geometry is not quietly assuming convex polygons. */
@@ -323,3 +324,30 @@ describe("regionLabelLayout: one layout for the canvas, the export and the panel
   });
 });
 
+describe("region corners from the right-click menu, and edge dragging", () => {
+  // A 400 × 400 square: corners 0 (top left), 1 (top right), 2 (bottom right), 3 (bottom left).
+  const sq: Point[] = [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 400 }, { x: 0, y: 400 }];
+
+  it("a new corner goes into the nearest edge, snapped, wherever the click is", () => {
+    // Inside, near the right edge → between corners 1 and 2.
+    expect(withCornerAt(sq, { x: 370, y: 205 })).toEqual({ index: 2, points: [sq[0], sq[1], { x: 360, y: 200 }, sq[2], sq[3]] });
+    // Outside, below the bottom edge → between corners 2 and 3.
+    expect(withCornerAt(sq, { x: 120, y: 470 })?.index).toBe(3);
+    // Near the top edge → right after corner 0.
+    expect(withCornerAt(sq, { x: 200, y: 30 })?.index).toBe(1);
+    // On an existing corner (after snapping): nothing to add.
+    expect(withCornerAt(sq, { x: 395, y: 8 })).toBeNull();
+  });
+
+  it("dragging an edge moves both its corners; the last edge wraps to corner 0", () => {
+    expect(translateEdge(sq, 1, 40, -80)).toEqual([sq[0], { x: 440, y: -80 }, { x: 440, y: 320 }, sq[3]]);
+    expect(translateEdge(sq, 3, -40, 0)).toEqual([{ x: -40, y: 0 }, sq[1], sq[2], { x: -40, y: 400 }]);
+  });
+
+  it("store: addRegionPointAt inserts the corner and returns its index", () => {
+    useEditor.setState({ data: { tableGroups: [], tables: [], relationships: [], regions: [newRegion({ id: "r", points: sq })], scenarios: [], scenarioGroups: [] }, viewing: null });
+    expect(useEditor.getState().addRegionPointAt("r", { x: 370, y: 205 })).toBe(2);
+    expect(useEditor.getState().data.regions[0].points).toHaveLength(5);
+    expect(useEditor.getState().addRegionPointAt("r", { x: 0, y: 0 })).toBeNull();
+  });
+});

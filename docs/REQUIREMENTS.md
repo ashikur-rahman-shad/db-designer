@@ -198,7 +198,10 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
     one it is on, and **Reset** puts it back in the middle. The Properties panel says which, and **Reset** puts it back
   in the middle of the region. The SVG export draws it exactly where the canvas does.
 - With no outline in progress: click a region to select and edit it, drag it to move the whole shape, drag a **dot** to move a
-  corner, drag a **square** (an edge's middle) to add a corner, double-click a dot to remove one (never below 3). Delete removes
+  corner, drag a **square** (an edge's middle) to move that **whole edge** — both its corners, in x and y — and double-click a dot —
+  or right-click it and choose *Delete corner* — to remove one (never below 3; the menu shows the button disabled then).
+  **Right-click anywhere else** on the selected region (its body, an edge square) or on empty canvas while a region is
+  selected: the region's menu offers **＋ Add corner here**, which puts a corner there (snapped) in the nearest edge. Delete removes
   the selected region. Paint order within the layer: *Send to back* / *Bring to front*.
 - A region is **decoration, not a grouping**: the tables inside it are not members of it and nothing about them changes
   (that is what table groups are for). Deleting a region never touches a table.

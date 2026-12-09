@@ -1,5 +1,6 @@
 "use client";
 import { findColumn, findGroup } from "@/domain/model";
+import { MIN_REGION_POINTS } from "@/domain/region";
 import { useEditor, useReadOnly, type CanvasMenuTarget } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
 import { Checkbox } from "../atoms/Checkbox";
@@ -12,7 +13,7 @@ import { PointerPopover } from "../molecules/PointerPopover";
 
 /** What the menu is called, for its heading and its accessible name. */
 const TITLE: Record<CanvasMenuTarget["type"], string> = {
-  table: "Table", column: "Column", group: "Column group", region: "Region", canvas: "Canvas",
+  table: "Table", column: "Column", group: "Column group", region: "Region", regionPoint: "Region corner", canvas: "Canvas",
 };
 
 /**
@@ -38,8 +39,10 @@ export function CanvasContextMenu() {
   const column = t.type === "column" ? findColumn(table, t.id) : undefined;
   const group = t.type === "group" ? findGroup(table, t.id) : undefined;
   const region = t.type === "region" ? data.regions.find((r) => r.id === t.id) : undefined;
+  const cornerOf = t.type === "regionPoint" ? data.regions.find((r) => r.id === t.id) : undefined;
   // The thing it is about is gone (deleted in another way, an old version reloaded): nothing to show.
   if ((t.type === "table" && !table) || (t.type === "column" && !column) || (t.type === "group" && !group) || (t.type === "region" && !region)) return null;
+  if (t.type === "regionPoint" && (!cornerOf || t.index >= cornerOf.points.length)) return null;
 
   /** An action that changes the design and then closes the menu. */
   const act = (fn: () => void) => () => { fn(); close(); };
@@ -50,9 +53,19 @@ export function CanvasContextMenu() {
       <div className="mb-2 flex items-center gap-2 border-b border-slate-200 pb-1.5">
         <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">{TITLE[t.type]}</h2>
         {table && t.type !== "table" && <span className="mono ml-auto truncate text-[11px] text-slate-400">{table.name}</span>}
+        {cornerOf && <span className="ml-auto truncate text-[11px] text-slate-400">{cornerOf.label || "untitled region"}</span>}
       </div>
 
-      {t.type === "canvas" ? (
+      {t.type === "regionPoint" && cornerOf ? (
+        <div className="space-y-1.5">
+          <p className="text-xs text-slate-500">Corner {t.index + 1} of {cornerOf.points.length}</p>
+          <Button
+            variant="danger" size="sm" className="w-full" disabled={readOnly || cornerOf.points.length <= MIN_REGION_POINTS}
+            onClick={act(() => st.deleteRegionPoint(cornerOf.id, t.index))}
+          >Delete corner</Button>
+          {cornerOf.points.length <= MIN_REGION_POINTS && <p className="text-xs text-slate-400">A region needs at least {MIN_REGION_POINTS} corners.</p>}
+        </div>
+      ) : t.type === "canvas" ? (
         <Button
           variant="primary" size="sm" className="w-full" disabled={readOnly}
           onClick={act(() => { const id = st.addTable(t.x, t.y); st.select({ type: "table", id }); })}
@@ -134,8 +147,14 @@ export function CanvasContextMenu() {
 
           {region && (
             <>
+              {t.type === "region" && t.at && (
+                <Button
+                  size="sm" className="w-full" title="Adds a corner where you right-clicked, in the nearest edge of the outline"
+                  onClick={act(() => { st.addRegionPointAt(region.id, t.at!); st.select({ type: "region", id: region.id }); })}
+                >＋ Add corner here</Button>
+              )}
               <Field label="Label">
-                <TextInput value={region.label} onChange={(e) => st.updateRegion(region.id, { label: e.target.value })} autoFocus />
+                <TextInput value={region.label} onChange={(e) => st.updateRegion(region.id, { label: e.target.value })} autoFocus={!(t.type === "region" && t.at)} />
               </Field>
               <Field label="Description">
                 <TextArea rows={2} value={region.description} onChange={(e) => st.updateRegion(region.id, { description: e.target.value })} />

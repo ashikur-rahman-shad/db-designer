@@ -118,6 +118,26 @@ export function nearestEdge(points: Point[], p: Point): { index: number; at: Poi
   return best;
 }
 
+/**
+ * The outline with a new corner at `at` (snapped to the placement grid), put into the edge nearest to it — so the
+ * shape changes as little as possible wherever the point is (inside, outside or on the outline). Null when the snapped
+ * point is already a corner.
+ */
+export function withCornerAt(points: Point[], at: Point): { points: Point[]; index: number } | null {
+  const c = { x: snapPos(at.x), y: snapPos(at.y) };
+  if (points.some((p) => p.x === c.x && p.y === c.y)) return null;
+  const e = nearestEdge(points, c);
+  if (!e) return null;
+  const index = e.index + 1;
+  return { points: [...points.slice(0, index), c, ...points.slice(index)], index };
+}
+
+/** The outline with edge `edge` (from corner `edge` to corner `edge + 1`, wrapping) moved by `dx`, `dy`: both its ends move. */
+export function translateEdge(points: Point[], edge: number, dx: number, dy: number): Point[] {
+  const a = edge, b = (edge + 1) % points.length;
+  return points.map((p, i) => (i === a || i === b ? { x: p.x + dx, y: p.y + dy } : p));
+}
+
 /** Midpoint of every edge of the closed polygon, in edge order (edge `i` runs from corner `i` to corner `i + 1`). */
 export function edgeMidpoints(points: Point[]): Point[] {
   if (points.length < 2) return [];

@@ -4,7 +4,7 @@ import { immer } from "zustand/middleware/immer";
 import { REGION_COLORS, newColumn, uid, newDummyRow, newGroup, newIndex, newRegion, newRelationship, newScenario, newScenarioGroup, newTable, newTableGroup, snapPos } from "@/domain/factory";
 import { asPlainCopy, columnNamesOf, copyItems, copyName } from "@/domain/copy";
 import { PLACE_GRID } from "@/domain/grid";
-import { cleanPoints, MIN_REGION_POINTS, snapPoints } from "@/domain/region";
+import { cleanPoints, MIN_REGION_POINTS, snapPoints, withCornerAt } from "@/domain/region";
 import { allColumns, allGroups, detachItem, findColumn, findGroup, hasItem, itemGroups, locateItem, pruneDummyValues, pruneIndexes, pruneRelationships, scenarioGroupTxNos, scenarioTableIds } from "@/domain/model";
 import type { SimulationInfo } from "@/lib/simulationTypes";
 import { DEFAULT_UNDO_LIMIT, DEFAULT_VIEW_OPTIONS, MAX_UNDO_LIMIT, normalizeViewOptions, pickViewSettings, settingsOf, type ViewOptions } from "@/domain/viewOptions";
@@ -147,7 +147,10 @@ export type EditorMode = "edit" | "view";
 export type CanvasMenuTarget =
   | { type: "table"; id: string }
   | { type: "column" | "group"; tableId: string; id: string }
-  | { type: "region"; id: string }
+  /** A region; `at` (world coordinates) = where it was right-clicked, offered as the place for a new corner. */
+  | { type: "region"; id: string; at?: Point }
+  /** One corner of a region's outline (`index` into its `points`), from its handle on the selected region. */
+  | { type: "regionPoint"; id: string; index: number }
   /** Empty canvas: `x` / `y` are world coordinates, where a new table would go. */
   | { type: "canvas"; x: number; y: number };
 
@@ -328,6 +331,8 @@ interface EditorState {
   insertRegionPoint(id: string, index: number, at: Point): void;
   /** Remove a corner (refused when only the minimum of 3 would be left). */
   deleteRegionPoint(id: string, index: number): void;
+  /** Adds a corner at `at` (snapped), in the edge nearest to it; returns its index, or null if a corner is already there. */
+  addRegionPointAt(id: string, at: Point): number | null;
   deleteRegion(id: string): void;
   /** Paint order within the layer: regions drawn later cover earlier ones. */
   moveRegionToEnd(id: string, where: "front" | "back"): void;
@@ -908,6 +913,13 @@ export const useEditor = create<EditorState>()(
           const i = Math.min(r.points.length, Math.max(0, index));
           r.points.splice(i, 0, { x: snapPos(at.x), y: snapPos(at.y) });
         }),
+      addRegionPointAt: (id, at) => {
+        const r = get().data.regions.find((x) => x.id === id);
+        const next = r && withCornerAt(r.points, at);
+        if (!next) return null;
+        mutate((s) => { const x = s.data.regions.find((y) => y.id === id); if (x) x.points = next.points; });
+        return next.index;
+      },
       deleteRegionPoint: (id, index) =>
         mutate((s) => {
           const r = s.data.regions.find((x) => x.id === id);

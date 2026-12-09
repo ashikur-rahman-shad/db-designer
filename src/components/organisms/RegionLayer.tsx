@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { snapPos } from "@/domain/grid";
 import {
   MIN_REGION_POINTS, REGION_DESC_LINE, REGION_DESC_SIZE, REGION_LABEL_SIZE, canvasPaintMode, cleanPoints, distance,
-  edgeMidpoints, openPath, regionLabelLayout, regionLabelPlacementAt, regionPaint, regionPath, rgba,
+  edgeMidpoints, openPath, regionLabelLayout, regionLabelPlacementAt, regionPaint, regionPath, rgba, translateEdge,
 } from "@/domain/region";
 import type { Point, Region } from "@/domain/types";
 import { useEditor, useReadOnly } from "@/store/editorStore";
@@ -42,7 +42,7 @@ export function RegionLayer({
   const showGrid = useEditor((s) => s.settings.showGrid);
   // Read-only (View / Simulate / an old version): regions can be selected, not drawn, moved or reshaped.
   const readOnly = useReadOnly();
-  const { select, addRegion, updateRegion, setRegionPoints, insertRegionPoint, deleteRegionPoint, deleteRegion, openCanvasMenu } = useEditor.getState();
+  const { select, addRegion, updateRegion, setRegionPoints, deleteRegionPoint, deleteRegion, openCanvasMenu } = useEditor.getState();
 
   /** The shape being outlined: the corners placed so far, plus where the pointer is now (the rubber-band corner). */
   const [draft, setDraft] = useState<Point[]>([]);
@@ -144,19 +144,28 @@ export function RegionLayer({
     });
   };
 
-  /** Press on the middle of an edge: adds a corner there and drags it straight away. */
-  const startEdgeSplit = (e: React.PointerEvent, region: Region, edge: number, at: Point) => {
+  /** Press on the middle of an edge: drags the whole edge — both its corners move together, in x and y (snapped). */
+  const startEdgeDrag = (e: React.PointerEvent, region: Region, edge: number) => {
     if (e.button !== 0 || !editable) return;
     e.stopPropagation();
-    const index = edge + 1;
-    insertRegionPoint(region.id, index, at);
     select({ type: "region", id: region.id });
+    const start = toWorld(e.clientX, e.clientY);
+    const from = region.points.map((p) => ({ ...p }));
     startDrag((world) => {
-      const pts = (useEditor.getState().data.regions.find((r) => r.id === region.id)?.points ?? []).map((p) => ({ ...p }));
-      if (index >= pts.length) return;
-      pts[index] = { x: snapPos(world.x), y: snapPos(world.y) };
-      setRegionPoints(region.id, pts);
+      const dx = snapPos(world.x - start.x), dy = snapPos(world.y - start.y);
+      const cur = useEditor.getState().data.regions.find((r) => r.id === region.id)?.points;
+      const next = translateEdge(from, edge, dx, dy);
+      if (cur && next.every((p, i) => cur[i] && cur[i].x === p.x && cur[i].y === p.y)) return;
+      setRegionPoints(region.id, next);
     });
+  };
+
+  /** Right-click on a region (or, with one selected, anywhere on the layer but its corners): its menu, offering a new corner there. */
+  const openRegionMenu = (e: React.MouseEvent, region: Region, at: Point = toWorld(e.clientX, e.clientY)) => {
+    e.preventDefault();
+    e.stopPropagation();
+    select({ type: "region", id: region.id });
+    openCanvasMenu({ at: { x: e.clientX, y: e.clientY }, target: { type: "region", id: region.id, at } });
   };
 
   /**
@@ -261,12 +270,7 @@ export function RegionLayer({
           style={{ pointerEvents: pickable ? "all" : "none", cursor: editable ? (selected ? "move" : "pointer") : pickable ? "pointer" : "default" }}
           onPointerDown={pickable ? (e) => startRegionDrag(e, r) : undefined}
           // Right-click picks the region and opens its menu (a right-press never drags it).
-          onContextMenu={pickable ? (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            select({ type: "region", id: r.id });
-            openCanvasMenu({ at: { x: e.clientX, y: e.clientY }, target: { type: "region", id: r.id } });
-          } : undefined}
+          onContextMenu={pickable ? (e) => openRegionMenu(e, r) : undefined}
         >
           {(r.label || r.description) && <title>{[r.label, r.description].filter(Boolean).join(" — ")}</title>}
         </path>
@@ -289,9 +293,10 @@ export function RegionLayer({
             key={`e${i}`}
             x={m.x - px(3)} y={m.y - px(3)} width={px(6)} height={px(6)} rx={px(1.5)}
             fill="var(--paper)" stroke="#2563eb" strokeWidth={px(1.25)}
-            style={{ pointerEvents: "all", cursor: "copy" }}
-            onPointerDown={(e) => startEdgeSplit(e, r, i, m)}
-          ><title>Drag to add a corner here</title></rect>
+            style={{ pointerEvents: "all", cursor: "move" }}
+            onPointerDown={(e) => startEdgeDrag(e, r, i)}
+            onContextMenu={(e) => openRegionMenu(e, r, m)}
+          ><title>Drag to move this edge (both its corners) · right-click to add a corner here</title></rect>
         ))}
         {r.points.map((p, i) => (
           <circle
@@ -301,7 +306,13 @@ export function RegionLayer({
             style={{ pointerEvents: "all", cursor: "grab" }}
             onPointerDown={(e) => startCornerDrag(e, r, i)}
             onDoubleClick={(e) => { e.stopPropagation(); if (r.points.length > MIN_REGION_POINTS) deleteRegionPoint(r.id, i); }}
-          ><title>{r.points.length > MIN_REGION_POINTS ? "Drag to move · double-click to remove this corner" : "Drag to move (a region needs at least 3 corners)"}</title></circle>
+            // Right-click: the corner's own menu (delete it), not the region's.
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openCanvasMenu({ at: { x: e.clientX, y: e.clientY }, target: { type: "regionPoint", id: r.id, index: i } });
+            }}
+          ><title>{r.points.length > MIN_REGION_POINTS ? "Drag to move · double-click or right-click to remove this corner" : "Drag to move (a region needs at least 3 corners)"}</title></circle>
         ))}
       </g>
     );
@@ -328,6 +339,8 @@ export function RegionLayer({
           onPointerMove={drawing ? (e) => setCursor(toWorld(e.clientX, e.clientY)) : undefined}
           onPointerLeave={() => setCursor(null)}
           onDoubleClick={drawing ? (e) => { e.stopPropagation(); finishDraft(); } : undefined}
+          // With a region selected, a right-click on empty canvas offers a new corner for it there.
+          onContextMenu={!drawing && selected ? (e) => openRegionMenu(e, selected) : undefined}
         />
       )}
       {regions.map(shape)}
