@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, type HTMLAttributes, type ReactNode } from "react";
-import { HEADER_H, LINE_H, type LayoutRow, type TableLayout } from "@/domain/layout";
+import { HEADER_H, HEADER_LINE_H, LINE_H, type LayoutRow, type TableLayout } from "@/domain/layout";
 import { allColumns, allGroups } from "@/domain/model";
 import type { TableModel } from "@/domain/types";
 import { hasTextSelection } from "@/lib/selection";
@@ -38,6 +38,7 @@ export interface TableCardProps {
   onEdit?: (target: CardTarget, field?: CardField) => void;
   /** Drawn instead of the header (the table is edited in place), `headerHeight` px high. */
   headerEditor?: ReactNode;
+  /** Header height (default: the layout's). */
   headerHeight?: number;
   /** Row (column or group id) drawn by `renderEditor` instead of its normal content. */
   editingId?: string | null;
@@ -98,7 +99,8 @@ const Pill = ({ children, title, tone = "gray", q = "" }: { children: string; ti
  * Every row is positioned from the precomputed layout and long text is pre-wrapped into explicit lines,
  * so what is drawn always matches what the line router assumes.
  */
-export function TableCard({ table, layout, headerProps, onSelect, selectedId, onToggleGroup, toggleWholeRow = false, highlight = "", totalColumns, onEdit, editingId, renderEditor, headerEditor, headerHeight = HEADER_H, indent = 0, cards = false }: TableCardProps) {
+export function TableCard({ table, layout, headerProps, onSelect, selectedId, onToggleGroup, toggleWholeRow = false, highlight = "", totalColumns, onEdit, editingId, renderEditor, headerEditor, headerHeight: headerHeightProp, indent = 0, cards = false }: TableCardProps) {
+  const headerHeight = headerHeightProp ?? layout.headerHeight ?? HEADER_H;
   const q = highlight.trim().toLowerCase();
   const cols = new Map(allColumns(table).map((c) => [c.id, c]));
   const groups = new Map(allGroups(table).map((g) => [g.id, g] as const));
@@ -179,9 +181,12 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
         onContextMenu={onEdit ? (e) => { e.preventDefault(); onEdit({ kind: "table" }); } : undefined}
         title={onEdit ? "Double-click to edit the table" : headerProps?.title}
         className={`flex items-center px-3 text-sm font-semibold text-white ${cards ? "rounded-md" : ""} ${headerProps?.className ?? ""}`}
-        style={{ height: HEADER_H, background: table.color, ...headerProps?.style }}
+        style={{ height: headerHeight, background: table.color, ...headerProps?.style }}
       >
-        <span className={clip}>{mark(table.name, q)}</span>
+        {/* A long name in a narrow fixed-width table wraps (diagram): the header is then two or more squares high. */}
+        <span className={layout.headerLines?.length > 1 ? "whitespace-pre" : clip} style={layout.headerLines?.length > 1 ? { lineHeight: `${HEADER_LINE_H}px` } : undefined}>
+          {mark(layout.headerLines?.length > 1 ? layout.headerLines.join("\n") : table.name, q)}
+        </span>
         <span className="ml-1.5 shrink-0 text-[10px] font-normal text-white/60" title="Number of columns">({totalColumns ?? allColumns(table).length})</span>
       </div>
       )}
@@ -193,8 +198,8 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
             <div
               key={row.id}
               onPointerDown={(e) => onSelect?.({ kind: "table" }, e)}
-              className={`absolute bg-black/[0.04] px-3 pt-1.5 text-[11px] text-slate-600 ${cards ? "rounded-md" : ""}`}
-              style={{ ...pos, ...(cards ? { top: row.top + GAP, height: row.height - 2 * GAP } : {}), left: 0, right: 0, ...preStyle }}
+              className={`absolute bg-black/[0.04] px-3 ${row.padTop === undefined ? "pt-1.5" : ""} text-[11px] text-slate-600 ${cards ? "rounded-md" : ""}`}
+              style={{ ...pos, ...(cards ? { top: row.top + GAP, height: row.height - 2 * GAP } : {}), left: 0, right: 0, ...preStyle, ...(row.padTop !== undefined ? { paddingTop: row.padTop } : {}) }}
               title={row.longLines.length ? undefined : [table.shortDescription, table.description].filter((x) => x?.trim()).join("\n\n") || undefined}
             >
               {row.lines.length > 0 && <div className={row.longLines.length ? "font-medium text-slate-700" : "italic"}>{mark(row.lines.join("\n"), q)}</div>}
@@ -204,7 +209,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
         }
         if (row.type === "empty") {
           return (
-            <div key={row.id} onPointerDown={(e) => onSelect?.({ kind: "table" }, e)} className="absolute inset-x-0 px-3 text-xs italic leading-[30px] text-slate-400" style={pos}>
+            <div key={row.id} onPointerDown={(e) => onSelect?.({ kind: "table" }, e)} className="absolute inset-x-0 px-3 text-xs italic text-slate-400" style={{ ...pos, lineHeight: `${row.height}px` }}>
               No columns
             </div>
           );
@@ -241,8 +246,8 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
             >
               {lines}
               <div
-                className={`absolute overflow-hidden rounded-md px-2 pt-[5px] ${toggleWholeRow && onToggleGroup ? "group-hover/row:brightness-[0.97]" : ""} ${selectedId === g.id ? "ring-1 ring-inset ring-blue-500" : ""}`}
-                style={bar}
+                className={`absolute overflow-hidden rounded-md px-2 ${row.padTop === undefined ? "pt-[5px]" : ""} ${toggleWholeRow && onToggleGroup ? "group-hover/row:brightness-[0.97]" : ""} ${selectedId === g.id ? "ring-1 ring-inset ring-blue-500" : ""}`}
+                style={row.padTop !== undefined ? { ...bar, paddingTop: Math.max(0, row.padTop - GAP) } : bar}
               >
                 <div className="flex items-center gap-1.5 font-semibold text-slate-800" style={lineStyle}>
                   <span
@@ -280,6 +285,10 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
         const inGroup = row.depth > 0;
         const lines = guides(row.depth, layout.rows.indexOf(row));
         const shift = row.depth * indent;
+        // Grid layout (diagram): the text is centred in the row's squares, and the key cell is a single line.
+        const padTop = row.padTop;
+        const padStyle = padTop !== undefined ? { paddingTop: padTop } : undefined;
+        const cellCls = padTop !== undefined ? cell.replace(PAD_T, "") : cell;
         if (renderEditor && editingId === c.id) {
           // The editor's box keeps the full row height (the row is grown to the editor's own height).
           return cards ? (
@@ -316,7 +325,7 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
               gridTemplateColumns: gridAt(row.depth).template, gridTemplateRows: inlineExtra ? `${LINE_H + 5}px 1fr` : undefined,
               background: selected ? selectedBg : rowBg,
             } : {
-              ...pos, gridTemplateColumns: gridAt(row.depth).template, gridTemplateRows: inlineExtra ? `${LINE_H + 8}px 1fr` : undefined,
+              ...pos, gridTemplateColumns: gridAt(row.depth).template, gridTemplateRows: inlineExtra ? `${LINE_H + (padTop ?? 8)}px 1fr` : undefined,
               // Inside groups: the indent of the detail view (the guide lines sit in it).
               paddingLeft: shift,
             }}
@@ -324,18 +333,20 @@ export function TableCard({ table, layout, headerProps, onSelect, selectedId, on
             {!cards && lines}
             {/* Indented rows: the separator starts at the indent, so it does not cross the guide lines. */}
             {!cards && shift > 0 && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 h-px bg-black/[0.06]" style={{ left: shift }} />}
-            {/* key cell: PK, then FK, then UQ / NN / AI, each on its own line */}
-            <div className={`${inGroup && !indent && !cards ? "pl-[6px] pr-1" : "px-1"} ${PAD_T}`} style={{ gridColumn: 1, gridRow: span }}>
-              {row.pk && <div className="text-[9px] font-bold text-amber-600" style={lineStyle} title={row.pkLabel === "PK" ? "Primary key" : "Part of the composite primary key"}>{row.pkLabel}</div>}
-              {row.fk && <div className="text-[9px] font-bold text-sky-600" style={lineStyle}>FK</div>}
-              {row.tags.length > 0 && (
-                <div className="flex gap-[3px]" style={lineStyle}>
-                  {row.tags.map((t) => <Pill key={t} title={TAG_TITLES[t]}>{t}</Pill>)}
-                </div>
-              )}
+            {/* key cell: PK, then FK, then UQ / NN / AI — each on its own line, or (grid layout) side by side on one */}
+            <div className={`${inGroup && !indent && !cards ? "pl-[6px] pr-1" : "px-1"} ${padTop !== undefined ? "" : PAD_T}`} style={{ gridColumn: 1, gridRow: span, ...padStyle }}>
+              <div className={layout.grid ? "flex items-center gap-[3px] whitespace-nowrap" : ""} style={layout.grid ? lineStyle : undefined}>
+                {row.pk && <div className="text-[9px] font-bold text-amber-600" style={lineStyle} title={row.pkLabel === "PK" ? "Primary key" : "Part of the composite primary key"}>{row.pkLabel}</div>}
+                {row.fk && <div className="text-[9px] font-bold text-sky-600" style={lineStyle}>FK</div>}
+                {row.tags.length > 0 && (
+                  <div className="flex gap-[3px]" style={lineStyle}>
+                    {row.tags.map((t) => <Pill key={t} title={TAG_TITLES[t]}>{t}</Pill>)}
+                  </div>
+                )}
+              </div>
             </div>
-            <div className={`${cell} mono ${clip} ${c.primaryKey ? "font-semibold" : ""}`} style={{ ...lineStyle, gridColumn: col("name"), gridRow: r1 }} title={c.name} data-field="name">{mark(c.name, q)}</div>
-            <div className={`${cell} mono ${clip} text-[10px] text-slate-500`} style={{ ...lineStyle, gridColumn: col("type"), gridRow: r1 }} title={c.dataType} data-field="type">{c.dataType}</div>
+            <div className={`${cellCls} mono ${clip} ${c.primaryKey ? "font-semibold" : ""}`} style={{ ...lineStyle, gridColumn: col("name"), gridRow: r1, ...padStyle }} title={c.name} data-field="name">{mark(c.name, q)}</div>
+            <div className={`${cellCls} mono ${clip} text-[10px] text-slate-500`} style={{ ...lineStyle, gridColumn: col("type"), gridRow: r1, ...padStyle }} title={c.dataType} data-field="type">{c.dataType}</div>
 
             {inlineExtra && (
               <div className={`${cards ? "" : "border-l border-black/[0.06]"} px-1.5`} style={{ gridColumn: `${col("name")} / span 2`, gridRow: 2 }}>

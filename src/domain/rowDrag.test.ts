@@ -28,7 +28,7 @@ function layoutOf(collapsed: string[] = []): TableLayout {
     y += 30;
     if (!isC) for (const x of it.items) col(x.id, it.id);
   }
-  return { width: 300, height: y, rows, anchorY: {}, cols: { key: 30, name: 100, type: 100, desc: 0, enum: 0, details: 70 } };
+  return { width: 300, height: y, headerHeight: 40, headerLines: ["t"], grid: false, rows, anchorY: {}, cols: { key: 30, name: 100, type: 100, desc: 0, enum: 0, details: 70 } };
 }
 // Row tops: a 40, b 70, G 100, g1 130, g2 160, c 190, H 220 (ends 250).
 const L = layoutOf();

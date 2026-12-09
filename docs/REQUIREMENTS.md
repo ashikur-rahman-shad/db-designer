@@ -200,9 +200,15 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 
 ### Table appearance
 - On the canvas a table is a grid with three columns: **key** | **name** | **type**.
-  - The **key cell is stacked**, one line each and only when applicable: `PK`, then `FK`, then the `UQ` / `NN` / `AI` tags.
+  - The **key cell is one line**, only what applies, side by side: `PK`, `FK`, then the `UQ` / `NN` / `AI` tags.
   - Under the column name, in the same column: the **description** (small grey text), then the **enum values** as highlighted pills
     (like the UQ / NN tags). Long text wraps and the row grows; table and group descriptions stay as a grey line under the header / group name.
+  - **Every part is a whole number of canvas squares high** (the 40px placement grid; at least one): the header (a long
+    name in a narrow fixed-width table wraps onto more squares), the short description, each group row and each column
+    row. A column with a one-line description (or none) is one square; a longer description or enum pills take two or
+    more. Text is centred in its squares, and relationship lines attach in the middle of a row's first square. Tables
+    sit on the grid, so their rows line up with the squares. The SVG / draw.io exports draw the same layout; the detail
+    view keeps its own (stacked key cell, compact rows).
 - In the **double-click detail dialog** the same key cell is used, but **description**, **enum values** and a **details** column
   (foreign-key target, default, check) are **separate columns**. A group is collapsed / expanded by **clicking** it, or with the
   *Collapse groups* / *Unfold groups* buttons.

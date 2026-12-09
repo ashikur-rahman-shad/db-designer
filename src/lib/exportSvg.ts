@@ -4,7 +4,7 @@
  * and routing code the canvas uses, so it looks like the canvas without depending on the DOM.
  */
 import { DEFAULT_SETTINGS } from "@/domain/factory";
-import { HEADER_H, LINE_H, type LayoutRow, type TableLayout } from "@/domain/layout";
+import { HEADER_H, HEADER_LINE_H, LINE_H, type LayoutRow, type TableLayout } from "@/domain/layout";
 import { allColumns, allGroups, findColumn, isUniqueColumn } from "@/domain/model";
 import { polygonCentroid, regionBbox, regionPaint, regionPath } from "@/domain/region";
 import { labelShape, labelSize, roundedPath, routeRelationship, tableBoxes, type Route, type Side } from "@/domain/routing";
@@ -71,41 +71,52 @@ function tableSvg(table: TableModel, layout: TableLayout): string {
   let o = `<g transform="translate(${n(tx)} ${n(ty)})">`;
   o += `<rect width="${n(W)}" height="${n(H)}" rx="6" fill="${tint}"/>`;
   // Header: rounded on top only.
-  o += `<path d="M0 ${HEADER_H}V6Q0 0 6 0H${n(W - 6)}Q${n(W)} 0 ${n(W)} 6V${HEADER_H}Z" fill="${table.color}"/>`;
+  // Header (as tall as the layout says: a long name in a narrow fixed-width table wraps over more lines).
+  const HH = layout.headerHeight ?? HEADER_H;
+  const names = layout.headerLines?.length ? layout.headerLines : [table.name];
+  o += `<path d="M0 ${HH}V6Q0 0 6 0H${n(W - 6)}Q${n(W)} 0 ${n(W)} 6V${HH}Z" fill="${table.color}"/>`;
   const count = allColumns(table).length;
-  o += text(table.name, 12, HEADER_H / 2, { size: 14, bold: true, fill: "#fff" });
-  o += text(`(${count})`, 12 + textWidth(table.name, 14, { bold: true }) + 6, HEADER_H / 2, { size: 10, fill: mix("#ffffff", 60, table.color) });
+  const nameTop = HH / 2 - (names.length * HEADER_LINE_H) / 2;
+  names.forEach((l, i) => { o += text(l, 12, nameTop + i * HEADER_LINE_H + HEADER_LINE_H / 2, { size: 14, bold: true, fill: "#fff" }); });
+  const lastY = nameTop + (names.length - 1) * HEADER_LINE_H + HEADER_LINE_H / 2;
+  o += text(`(${count})`, 12 + textWidth(names[names.length - 1], 14, { bold: true }) + 6, lastY, { size: 10, fill: mix("#ffffff", 60, table.color) });
 
   const row = (r: LayoutRow): string => {
     const { top, height } = r;
-    if (r.type === "tabledesc") return rect(0, top, W, height, mix("#000000", 4, tint)) + lines(r.lines, 12, top + 6, { size: 11, italic: true, fill: "#475569" });
+    if (r.type === "tabledesc") return rect(0, top, W, height, mix("#000000", 4, tint)) + lines(r.lines, 12, top + (r.padTop ?? 6), { size: 11, italic: true, fill: "#475569" });
     if (r.type === "empty") return text("No columns", 12, top + height / 2, { size: 12, italic: true, fill: "#94a3b8" });
     if (r.type === "group") {
       const g = groups.get(r.id)!;
-      const cy = top + 8 + LINE_H / 2;
+      const gTop = top + (r.padTop ?? 8);
+      const cy = gTop + LINE_H / 2;
       // Triangle instead of the ▶ / ▼ glyphs, which many fonts lack.
       const tri = r.collapsed ? `M${n(11)} ${n(cy - 4)}L${n(11)} ${n(cy + 4)}L${n(17)} ${n(cy)}Z` : `M${n(10)} ${n(cy - 3)}L${n(18)} ${n(cy - 3)}L${n(14)} ${n(cy + 4)}Z`;
       return rect(0, top, W, height, mix(table.color, 20), "") + line(0, top, W, top, "#d9d9d9") + line(0, top + height, W, top + height, "#d9d9d9")
         + `<path d="${tri}" fill="#334155"/>` + text(g.name, 26, cy, { size: 12, bold: true, fill: "#334155" })
         + text(String(r.hiddenCount), W - 8, cy, { size: 12, anchor: "end", fill: "#64748b" })
-        + lines(r.descLines, 26, top + 8 + LINE_H, { size: 10, italic: true, fill: "#64748b" });
+        + lines(r.descLines, 26, gTop + LINE_H, { size: 10, italic: true, fill: "#64748b" });
     }
     const c = columns.get(r.id);
     if (!c) return "";
     const inlineExtra = w.desc === 0 && (r.descLines.length > 0 || (w.enum === 0 && r.enumLines.length > 0));
-    const firstH = inlineExtra ? LINE_H + 8 : height;
+    const pt = r.padTop ?? 8; // space above the first line (grid layout: centred)
+    const firstH = inlineExtra ? LINE_H + pt : height;
     let s = line(0, top + height, W, top + height, "#e8e8e8");
     // Column separators (the type one only spans the first line when description / enum pills run under name + type).
     for (const k of order.slice(1)) s += line(at[k], top, at[k], top + (k === "type" ? firstH : height), "#ececec");
-    // Key cell: PK, FK, then the attribute tags, one per line.
-    let ky = top + 8;
-    if (r.pk) { s += text(r.pkLabel, 4, ky + LINE_H / 2, { size: 9, bold: true, fill: "#d97706" }); ky += LINE_H; }
-    if (r.fk) { s += text("FK", 4, ky + LINE_H / 2, { size: 9, bold: true, fill: "#0284c7" }); ky += LINE_H; }
-    if (r.tags.length) s += pillLine(r.tags, 4, ky, "gray");
-    s += text(c.name, at.name + 6, top + 8 + LINE_H / 2, { size: 12, mono: true, bold: c.primaryKey, fill: INK });
-    s += text(c.dataType, at.type + 6, top + 8 + LINE_H / 2, { size: 10, mono: true, fill: "#64748b" });
+    // Key cell: PK, FK, then the attribute tags — one per line, or (grid layout) side by side on one line.
+    let ky = top + pt, kx = 4;
+    const key = (label: string, fill: string) => {
+      s += text(label, kx, ky + LINE_H / 2, { size: 9, bold: true, fill });
+      if (layout.grid) kx += textWidth(label, 9, { bold: true }) + 4; else ky += LINE_H;
+    };
+    if (r.pk) key(r.pkLabel, "#d97706");
+    if (r.fk) key("FK", "#0284c7");
+    if (r.tags.length) s += pillLine(r.tags, kx, ky, "gray");
+    s += text(c.name, at.name + 6, top + pt + LINE_H / 2, { size: 12, mono: true, bold: c.primaryKey, fill: INK });
+    s += text(c.dataType, at.type + 6, top + pt + LINE_H / 2, { size: 10, mono: true, fill: "#64748b" });
     if (inlineExtra) {
-      let y = top + LINE_H + 8;
+      let y = top + LINE_H + pt;
       s += lines(r.descLines, at.name + 6, y, { size: 10, fill: "#94a3b8" });
       y += r.descLines.length * LINE_H;
       if (w.enum === 0) r.enumLines.forEach((l, i) => { s += pillLine(l, at.name + 6, y + i * LINE_H, "enum"); });

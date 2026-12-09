@@ -27,7 +27,7 @@ const BREAK_AFTER = new Set("_-./\\:,;|+=&?#@)]}>".split(""));
  * character that fits (`_ - . / :` ...), so `uq_owner_customer_id` splits as `uq_owner_` / `customer_id`;
  * only a run without such a character is broken by character.
  */
-export function wrapText(text: string, maxWidth: number, size: number, opts: { mono?: boolean } = {}): string[] {
+export function wrapText(text: string, maxWidth: number, size: number, opts: { mono?: boolean; bold?: boolean } = {}): string[] {
   const w = (s: string) => textWidth(s, size, opts);
   const out: string[] = [];
   for (const para of text.replace(/\r/g, "").split("\n")) {

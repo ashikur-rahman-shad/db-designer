@@ -65,16 +65,17 @@ function buildCells(data: DesignData, settings: DesignSettings): string {
     const color = hexColor(t.color);
 
     rect(x, y, w, h, tint(color, 9), "#cbd5e1");
-    const header = rect(x, y, w, HEADER_H, color, color,
-      `<b>${html(t.name)}</b> ${span("font-size:10px;opacity:0.65", `(${allColumns(t).length})`)}`,
+    const hh = L.headerHeight ?? HEADER_H;
+    const header = rect(x, y, w, hh, color, color,
+      `<b>${(L.headerLines?.length ? L.headerLines : [t.name]).map(html).join("<br>")}</b> ${span("font-size:10px;opacity:0.65", `(${allColumns(t).length})`)}`,
       "fontColor=#ffffff;fontSize=14;spacingLeft=8;");
-    // Columns the current view hides (logical view…) attach to the header.
-    for (const c of allColumns(t)) anchor.set(c.id, { id: header, top: y, h: HEADER_H });
+    // Columns the current view hides (logical view…) attach to the header (its first square, where the canvas attaches them).
+    for (const c of allColumns(t)) anchor.set(c.id, { id: header, top: y, h: hh });
 
-    for (const row of L.rows) rowCells(t, row, x, y + row.top, w, L.cols);
+    for (const row of L.rows) rowCells(t, row, x, y + row.top, w, L.cols, !!L.grid);
   }
 
-  function rowCells(t: TableModel, row: LayoutRow, x: number, ry: number, w: number, cx: { key: number; name: number; type: number }) {
+  function rowCells(t: TableModel, row: LayoutRow, x: number, ry: number, w: number, cx: { key: number; name: number; type: number }, L_grid: boolean) {
     if (row.type === "tabledesc") {
       rect(x, ry, w, row.height, "#f1f1f1", null);
       text(x + 12, ry, w - 24, row.height, row.lines.map(html).join("<br>"), "fontSize=11;fontStyle=2;fontColor=#475569;");
@@ -99,13 +100,14 @@ function buildCells(data: DesignData, settings: DesignSettings): string {
     const rid = rect(x, ry, w, row.height, null, "#e5e7eb");
     anchor.set(col.id, { id: rid, top: ry, h: row.height });
     const inlineExtra = row.descLines.length > 0 || row.enumLines.length > 0;
-    const first = inlineExtra ? LINE_H + 8 : row.height;
+    const first = inlineExtra ? LINE_H + (row.padTop ?? 8) : row.height;
 
     const keys: string[] = [];
     if (row.pk) keys.push(span("font-size:9px;font-weight:bold;color:#d97706", html(row.pkLabel)));
     if (row.fk) keys.push(span("font-size:9px;font-weight:bold;color:#0284c7", "FK"));
     if (row.tags.length) keys.push(span("font-size:9px;font-weight:bold;color:#475569", row.tags.map(html).join(" ")));
-    if (keys.length) text(x + 2, ry, cx.key - 2, row.height, keys.join("<br>"));
+    // The diagram's grid layout has the key cell on one line; draw.io centres it in the first line of the row.
+    if (keys.length) text(x + 2, ry, cx.key - 2, L_grid ? first : row.height, keys.join(L_grid ? " " : "<br>"));
     text(x + cx.key, ry, cx.name, first, html(col.name), `fontFamily=Courier New;fontSize=12;fontColor=#0f172a;${col.primaryKey ? "fontStyle=1;" : ""}`);
     text(x + cx.key + cx.name, ry, cx.type, first, html(col.dataType), "fontFamily=Courier New;fontSize=10;fontColor=#64748b;");
     if (inlineExtra) {

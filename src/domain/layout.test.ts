@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, newColumn, newGroup, newTable } from "./factory";
-import { layoutTable } from "./layout";
+import { HEADER_LINE_H, layoutTable, SQUARE, tableLayout } from "./layout";
 import type { LayoutRow } from "./layout";
 
 const opts = { ...DEFAULT_SETTINGS, descriptionStyle: "inline" as const };
@@ -245,5 +245,46 @@ describe("nested column groups", () => {
     const ind = layoutTable(tt, { ...full, expandAll: true, indent: 14 });
     expect(ind.cols.name - base.cols.name).toBeGreaterThanOrEqual(2 * 14 - 10); // rounded to the grid
     expect(Object.values(ind.cols).reduce((s, v) => s + v, 0)).toBe(ind.width);
+  });
+});
+
+describe("diagram (grid) layout: everything is a whole number of canvas squares", () => {
+  const g = { ...DEFAULT_SETTINGS, showDescriptions: true, showAttributes: true, grid: true };
+  const S = SQUARE;
+  const parts = (rows: LayoutRow[]) => rows.map((r) => `${r.type}:${r.height / S}`);
+
+  it("header, short description, columns, groups: one square each when the content fits, more when it does not", () => {
+    const plain = newColumn({ name: "id", dataType: "INTEGER", primaryKey: true, notNull: true, unique: true });
+    const short = newColumn({ name: "email", dataType: "VARCHAR(255)", description: "Login email" });
+    const long = newColumn({ name: "notes", dataType: "TEXT", description: "A long description that cannot fit on one line of a table this narrow, so it wraps" });
+    const grp = newGroup({ name: "Contact", items: [short] });
+    const t = newTable({ name: "users", shortDescription: "Customers", autoWidth: false, width: 240, items: [plain, grp, long] });
+    const L = layoutTable(t, g);
+    expect(L.grid).toBe(true);
+    expect(L.headerHeight).toBe(S);
+    expect(parts(L.rows)).toEqual(["tabledesc:1", "column:1", "group:1", "column:1", "column:2"]);
+    for (const r of L.rows) expect(r.top % S).toBe(0);
+    expect(L.height % S).toBe(0);
+    // PK + UQ in one line: the key cell does not stack, so the row stays one square.
+    expect(colRow(L.rows, plain.id).height).toBe(S);
+    // Lines attach in the middle of a row's first square.
+    expect(L.anchorY[short.id] % S).toBe(S / 2);
+  });
+
+  it("a long name in a narrow fixed-width table wraps: the header takes as many squares as its lines need", () => {
+    const t = newTable({ name: "customer_account_relationship_history_archive", autoWidth: false, width: 160, items: [newColumn({ name: "id" })] });
+    const L = layoutTable(t, g);
+    expect(L.headerLines.length).toBeGreaterThan(1);
+    expect(L.headerHeight).toBe(Math.ceil((L.headerLines.length * HEADER_LINE_H + 12) / S) * S);
+    expect(L.headerHeight).toBeGreaterThan(S);
+    expect(L.rows[0].top).toBe(L.headerHeight);
+  });
+
+  it("only the diagram: the detail view and plain layoutTable keep their sizes", () => {
+    const t = newTable({ name: "users", items: [newColumn({ name: "id" })] });
+    const data = { tableGroups: [], tables: [t], relationships: [], regions: [], scenarios: [], scenarioGroups: [] };
+    expect(tableLayout(data, t).grid).toBe(true);
+    expect(tableLayout(data, t, { detail: true, descriptionStyle: "column", expandAll: true }).grid).toBe(false);
+    expect(layoutTable(t, opts).rows[0].height).toBe(30);
   });
 });
