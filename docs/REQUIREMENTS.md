@@ -177,8 +177,26 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
   - **finished / solid** — the colour mixed into the paper, nothing showing through — on the tables layer with the grid off,
     in the properties preview and in the **SVG** export. Regions sit behind the tables there, so the tables are unaffected,
     and the canvas and the exported file show the very same colour.
-- A region has a **label** (drawn in the middle, in its own colour) and a **description** (drawn under the label while
-  *Show descriptions* is on; always available as a tooltip).
+- A region has a **label** (the biggest text on the canvas, in the region's own colour) and a **description**, which is always
+  in its tooltip and is drawn on the diagram only when the region's own **Show it on the diagram** is ticked — in the Properties
+  panel or in the right-click menu. The diagram-wide *Show descriptions* setting is about tables and columns, not regions.
+  - **With the description shown**, the label and the description sit together in a **box** (rounded, tinted in the region's
+    colour), so the sentence has something to stand on.
+  - **Without it**, only the label is drawn, unboxed, floating on the region.
+- **The label can be dragged**, and where it ends up decides how it behaves — the two sides are asked for different things:
+  - **Dropped inside the region**, it stays where it was put — anywhere in the region — but is held off the border by the
+    **same clearance an outside label gets**, so it never touches the edge: pushed toward one, it stops a gap short of it,
+    and in a corner both edges hold it off. A region too small to hold its label with that clearance centres it. The spot is
+    kept as an offset from the region's middle, so the label travels with the region when it is moved or reshaped.
+  - **Dropped outside**, it goes to the nearest spot on the **outline** and slides along it, like a relationship's label along
+    its line (the position is a distance along the outline, which wraps). It is never drawn **on** the outline: the whole block
+    is held clear of the edge. How far depends on the angle of the edge — a wide label beside a steep edge has to move much
+    further than beside a flat one — and a corner just past the label pushes it on a little further still. On top of that
+    clearance there is a **gap**, plain air between label and border, a setting (0..48px, 14 by default) counted from the
+    outside of the border however thick it is.
+  - Dragging in and out of the region therefore moves the label between the two behaviours. The Properties panel says which
+    one it is on, and **Reset** puts it back in the middle. The Properties panel says which, and **Reset** puts it back
+  in the middle of the region. The SVG export draws it exactly where the canvas does.
 - With no outline in progress: click a region to select and edit it, drag it to move the whole shape, drag a **dot** to move a
   corner, drag a **square** (an edge's middle) to add a corner, double-click a dot to remove one (never below 3). Delete removes
   the selected region. Paint order within the layer: *Send to back* / *Bring to front*.
@@ -351,7 +369,7 @@ them in and out as ANSI SQL or JSON without losing the extra documentation metad
 ### Settings (modal)
 Corner radius, line width, line color, stub length, label direction, default table color, show grid (**off by default**)
 / markers / labels / attributes / descriptions, hide groups, **selection dimming** (on / off, and its strength — 0..50%,
-32% by default), panels, **animations** (on by default: smooth canvas glides; off = instant),
+32% by default), the **gap between a region's label and its outline** (0..48px, 14 by default), panels, **animations** (on by default: smooth canvas glides; off = instant),
 mandatory logical properties and **undo history** (number of steps, 0 = off,
 default 50, max 500). All software-wide (same dialog on the home page and in a diagram), never per design: a setting the user
 has already changed is never overwritten by a changed default.

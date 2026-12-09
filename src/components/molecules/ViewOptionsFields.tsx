@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { LOGICAL_PROPS, type LabelDirection } from "@/domain/types";
-import { MAX_DIM_STRENGTH, MAX_GROUP_INDENT, MAX_UNDO_LIMIT, MIN_GROUP_INDENT, type ViewOptions } from "@/domain/viewOptions";
+import { MAX_DIM_STRENGTH, MAX_GROUP_INDENT, MAX_REGION_LABEL_GAP, MAX_UNDO_LIMIT, MIN_GROUP_INDENT, type ViewOptions } from "@/domain/viewOptions";
 import { Checkbox } from "../atoms/Checkbox";
 import { SelectInput } from "../atoms/SelectInput";
 import { TextInput } from "../atoms/TextInput";
@@ -42,6 +42,16 @@ export function ViewOptionsFields({ value, onChange }: { value: ViewOptions; onC
           onChange={(e) => onChange({ groupIndent: Number(e.target.value) })} className="w-full accent-blue-600"
         />
         <p className="mt-1 text-xs text-slate-500">How far the columns and sub-groups inside a column group are moved to the right.</p>
+      </Field>
+      <Field label={`Gap between a region's label and its outline: ${value.regionLabelGap}px`}>
+        <input
+          type="range" min={0} max={MAX_REGION_LABEL_GAP} step={2} value={value.regionLabelGap} aria-label="Gap between a region's label and its outline"
+          onChange={(e) => onChange({ regionLabelGap: Number(e.target.value) })} className="w-full accent-blue-600"
+        />
+        <p className="mt-1 text-xs text-slate-500">
+          A label dragged onto a region&apos;s outline is held this far clear of it, inside the region or outside it — it is
+          never drawn across the border.
+        </p>
       </Field>
       <Field label={`Dimming strength: ${Math.round(value.dimStrength * 100)}%`}>
         <input

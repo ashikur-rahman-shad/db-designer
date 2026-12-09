@@ -8,7 +8,7 @@ import { LOGICAL_PROPS, type DesignSettings, type LogicalProp } from "./types";
 export const VIEW_SETTING_KEYS = [
   "viewMode", "showGrid", "showLabels", "showMarkers", "showAttributes", "showDescriptions", "hideGroups", "dimOnSelect", "dimStrength",
   "logicalMandatory", "cornerRadius", "lineWidth", "lineColor", "stubLength", "labelDirection", "defaultTableColor", "animations",
-  "groupIndent",
+  "groupIndent", "regionLabelGap",
 ] as const satisfies readonly (keyof DesignSettings)[];
 export type ViewSettingKey = (typeof VIEW_SETTING_KEYS)[number];
 
@@ -27,6 +27,8 @@ export const DEFAULT_UNDO_LIMIT = 50;
  * being readable, which is not what dimming is for.
  */
 export const MAX_DIM_STRENGTH = 0.5;
+/** Range of the gap between a region's label and its outline (px). */
+export const MAX_REGION_LABEL_GAP = 48;
 /** Range of the table view's group indent setting (px per nesting level). */
 export const MIN_GROUP_INDENT = 0;
 export const MAX_GROUP_INDENT = 48;
@@ -51,6 +53,7 @@ export const DEFAULT_VIEW_OPTIONS: ViewOptions = {
   defaultTableColor: DEFAULT_SETTINGS.defaultTableColor,
   animations: DEFAULT_SETTINGS.animations,
   groupIndent: DEFAULT_SETTINGS.groupIndent,
+  regionLabelGap: DEFAULT_SETTINGS.regionLabelGap,
   panelOpen: true,
   scenarioPanelOpen: false,
   undoLimit: DEFAULT_UNDO_LIMIT,
@@ -87,6 +90,7 @@ export function normalizeViewOptions(raw: unknown, base: ViewOptions = DEFAULT_V
     defaultTableColor: color("defaultTableColor"),
     animations: bool("animations"),
     groupIndent: Math.round(num("groupIndent", MIN_GROUP_INDENT, MAX_GROUP_INDENT)),
+    regionLabelGap: Math.round(num("regionLabelGap", 0, MAX_REGION_LABEL_GAP)),
     panelOpen: bool("panelOpen"),
     scenarioPanelOpen: bool("scenarioPanelOpen"),
     undoLimit: typeof r.undoLimit === "number" && Number.isFinite(r.undoLimit) ? Math.min(MAX_UNDO_LIMIT, Math.max(0, Math.round(r.undoLimit))) : base.undoLimit,

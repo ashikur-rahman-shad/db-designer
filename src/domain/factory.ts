@@ -1,6 +1,6 @@
 import { GRID, PLACE_GRID, snap, snapPos } from "./grid";
 import { itemColumns } from "./model";
-import { cleanPoints, MIN_REGION_POINTS } from "./region";
+import { boundaryPoint, cleanPoints, MIN_REGION_POINTS, polygonCentroid } from "./region";
 import type { Column, ColumnGroup, DesignData, DesignSettings, DummyRow, Point, Region, Relationship, Scenario, ScenarioGroup, TableGroup, TableIndex, TableItem, TableModel } from "./types";
 
 // Re-exported so the many `@/domain/factory` importers keep working; they live in `domain/grid.ts`.
@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: DesignSettings = {
   defaultTableColor: "#3b82f6",
   animations: true,
   groupIndent: 16,
+  regionLabelGap: 14,
 };
 
 export const TABLE_COLORS = [
@@ -97,11 +98,13 @@ export function newRegion(partial: Partial<Region> = {}): Region {
     id: uid("rgn"),
     label: "",
     description: "",
+    showDescription: false,
     points: [],
     color: "#8b5cf6",
     fillOpacity: DEFAULT_REGION_FILL_OPACITY,
     strokeOpacity: DEFAULT_REGION_STROKE_OPACITY,
     strokeWidth: DEFAULT_REGION_STROKE_WIDTH,
+    labelPos: null,
     ...partial,
   };
 }
@@ -153,6 +156,31 @@ const clamp01 = (v: unknown, fallback: number) => (typeof v === "number" && Numb
  * Background regions. A shape left with fewer than three corners (after snapping and dropping repeated corners)
  * is dropped: it could not be drawn. Ids are made unique, because the layer addresses regions by id.
  */
+/**
+ * A region's manual label position, or null for anything that is not one.
+ *
+ * An **inside** position used to be a spot on the outline too (`{ side: "inside", distance }`), from when both sides
+ * were tied to it. Inside now means "anywhere in the region", so such a file is read as the offset from the region's
+ * middle to that spot on the outline: the label stays where its author put it, under the rules that now apply.
+ */
+function labelPlacement(raw: unknown, points: Point[]): Region["labelPos"] {
+  const o = raw as { distance?: unknown; side?: unknown; dx?: unknown; dy?: unknown } | null | undefined;
+  if (!o || typeof o !== "object") return null;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  if (o.side === "inside") {
+    const dx = num(o.dx), dy = num(o.dy);
+    if (dx !== null && dy !== null) return { side: "inside", dx, dy };
+    const d = num(o.distance);
+    const b = d === null ? null : boundaryPoint(points, Math.max(0, d));
+    if (!b) return null;
+    const c = polygonCentroid(points);
+    return { side: "inside", dx: Math.round(b.at.x - c.x), dy: Math.round(b.at.y - c.y) };
+  }
+  if (o.side !== "outside") return null;
+  const d = num(o.distance);
+  return d === null ? null : { side: "outside", distance: Math.max(0, d) };
+}
+
 export function normalizeRegions(raw: unknown): Region[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -177,11 +205,13 @@ export function normalizeRegions(raw: unknown): Region[] {
       id,
       label: typeof o.label === "string" ? o.label : "",
       description: typeof o.description === "string" ? o.description : "",
+      showDescription: o.showDescription === true,
       points,
       color: typeof o.color === "string" && HEX_COLOR.test(o.color.trim()) ? o.color.trim() : def.color,
       fillOpacity: clamp01(o.fillOpacity, def.fillOpacity),
       strokeOpacity: clamp01(o.strokeOpacity, def.strokeOpacity),
       strokeWidth: typeof o.strokeWidth === "number" && Number.isFinite(o.strokeWidth) ? Math.min(20, Math.max(0, o.strokeWidth)) : def.strokeWidth,
+      labelPos: labelPlacement(o.labelPos, points),
     }];
   });
 }

@@ -1,8 +1,9 @@
 "use client";
-import { MIN_REGION_POINTS, polygonArea, regionBbox, regionPaint, regionPath } from "@/domain/region";
+import { MIN_REGION_POINTS, polygonArea, regionBbox, regionLabelLayout, regionPaint, regionPath } from "@/domain/region";
 import type { Region } from "@/domain/types";
 import { useEditor } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
+import { Checkbox } from "../atoms/Checkbox";
 import { TextArea } from "../atoms/TextArea";
 import { TextInput } from "../atoms/TextInput";
 import { ColorPicker } from "../molecules/ColorPicker";
@@ -53,6 +54,8 @@ function Slider({ label, value, onChange, max = 1, step = 0.01, suffix = "%" }: 
 export function RegionPropertiesPanel({ region }: { region: Region }) {
   const st = useEditor.getState();
   const regions = useEditor((s) => s.data.regions);
+  const settings = useEditor((s) => s.settings);
+  const labelSide = regionLabelLayout(region, { gap: settings.regionLabelGap })?.side ?? null;
   const index = regions.findIndex((r) => r.id === region.id);
   const area = Math.round(polygonArea(region.points));
 
@@ -83,7 +86,16 @@ export function RegionPropertiesPanel({ region }: { region: Region }) {
           onChange={(e) => st.updateRegion(region.id, { description: e.target.value })}
           placeholder="What does this area of the diagram stand for?"
         />
-        <p className="mt-1 text-xs text-slate-400">Shown under the label on the diagram while “Show descriptions” is on.</p>
+        <div className="mt-1.5">
+          <Checkbox
+            label="Show it on the diagram"
+            checked={region.showDescription}
+            onChange={(e) => st.updateRegion(region.id, { showDescription: e.target.checked })}
+          />
+        </div>
+        <p className="mt-1 text-xs text-slate-400">
+          The label and the description then sit together in a box on the region; on its own, the label floats unboxed.
+        </p>
       </Field>
 
       <Field label="Colour (body and border)">
@@ -97,6 +109,23 @@ export function RegionPropertiesPanel({ region }: { region: Region }) {
         region layer is picked (so you can see what you are drawing over); with the grid off it is drawn solid behind
         the tables, in the same colour the SVG export uses.
       </p>
+
+      <Field label="Label position">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-500">
+            {!region.labelPos ? "In the middle" : labelSide === "inside" ? "Inside the region" : "On the outline, outside the region"}
+          </span>
+          <Button
+            size="sm" className="ml-auto" disabled={!region.labelPos}
+            onClick={() => st.updateRegion(region.id, { labelPos: null })}
+            title="Put the label back in the middle of the region"
+          >Reset</Button>
+        </div>
+        <p className="mt-1 text-xs text-slate-400">
+          Drag the label on the canvas: inside the region it goes wherever you drop it, and dragged out of the region it
+          slides along the outline, held clear of the edge.
+        </p>
+      </Field>
 
       <Field label={`Paint order (${index + 1} of ${regions.length})`}>
         <div className="flex gap-1">

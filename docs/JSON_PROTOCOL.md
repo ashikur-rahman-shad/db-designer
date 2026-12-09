@@ -48,9 +48,10 @@ Read in this order — the documentation fields are where the intent lives:
 2. `tableGroups[]` (`name`, `description`) — the business areas; `tables[].groupId` says which table belongs to which.
 3. `tables[]` — `name` + `shortDescription` + `description` (detailed), then the `items` (columns). Column `description`, `enumValues` (the allowed vocabulary), `defaultValue` and `check` explain rules.
 4. `relationships[]` — how the tables connect; `label` is a human phrase for the link (e.g. `"places"`: a user *places* orders). Direction: `from` (child, holds the FK) → `to` (parent).
-5. `regions[]` — how the author carved the diagram up into areas; a region's `label` / `description` names the part of the
-   system the tables inside it belong to (informally: nothing in the data links them).
-6. `scenarioGroups[]` and `scenarios[]` — the business stories; follow a scenario's `transactionNos` into the tables' `dummyRows` (sorted by `txNo`, then `subTxNo`) to see each step.
+5. `scenarioGroups[]` and `scenarios[]` — the business stories; follow a scenario's `transactionNos` into the tables' `dummyRows` (sorted by `txNo`, then `subTxNo`) to see each step.
+
+`regions[]` is deliberately not in that list: it is drawing, not model — see [§3.5.2](#352-regions--background-regions-the-polygon-layer).
+
 Order of `items` is the intended column order. Primary keys (`primaryKey: true`) identify rows; `unique`, `notNull`, `autoIncrement` (identity) describe constraints.
 
 ---
@@ -63,7 +64,7 @@ Order of `items` is the intended column order. Primary keys (`primaryKey: true`)
   "version": 1,                    // informational (not checked on import)
   "design":   { name, shortDescription, longDescription },
   "tableGroups":   [ ... ],        // optional (default: none)
-  "regions":       [ ... ],        // optional (default: none) — background regions (the polygon layer)
+  "regions":       [ ... ],        // optional (default: none) — drawing only: coloured polygons, no meaning
   "tables":        [ ... ],        // optional (default: none)
   "relationships": [ ... ],        // optional (default: none)
   "scenarios":     [ ... ],        // optional (default: none)
@@ -209,20 +210,27 @@ A group lists no members itself: its scenarios are the ones whose `groupId` is i
 
 ### 3.5.2 `regions[]` — background regions (the polygon layer)
 
-An irregular polygon drawn **behind the tables**, marking an area of the diagram ("Billing", "Read model", …). A region is
-free-floating decoration: it is **not** a grouping — the tables that happen to sit inside it are not members of it and
-nothing about them changes (that is what `tableGroups` is for).
+**Regions are not a functional part of a design.** The array is stored and drawn, and that is all: an irregular polygon
+behind the tables, with a title, a description and a colour, marking an area of the diagram ("Billing", "Read model", …).
+
+Nothing is derived from a region and nothing depends on one. It is **not** a grouping: the tables that happen to sit inside
+it are not members of it, and none of them changes in any way (`tableGroups` is the real thing). It plays no part in SQL,
+in relationships, in the data dictionary or in validating anything else, and removing the whole array leaves a design that
+behaves exactly the same — only the picture loses its backdrop. A tool that does not care about the drawing can carry
+`regions` through untouched, or leave it out.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `id` | string | random | Unique (a repeated id gets a new one on import) |
 | `label` | string | `""` | Short title drawn in the middle of the region |
-| `description` | string | `""` | Free text; drawn under the label while *Show descriptions* is on |
+| `description` | string | `""` | Free text about the region |
+| `showDescription` | boolean | `false` | Draw the description under the label. The two then sit in a **box** on the region; without it the label floats on its own. The region's own choice — the diagram-wide *Show descriptions* setting is about tables and columns |
 | `points` | `[{x,y}, …]` | — | **REQUIRED.** The corners in drawing order, in diagram coordinates. The polygon **closes itself**: do not repeat the first corner at the end. At least 3 corners after snapping, or the region is dropped on import |
 | `color` | string | `"#8b5cf6"` | `#rgb` / `#rrggbb`. The **one** colour of the shape: body and border are both drawn in it |
 | `fillOpacity` | number | `0.14` | Strength of the body, 0..1 (clamped): how much of `color` it shows |
 | `strokeOpacity` | number | `0.7` | Strength of the border, 0..1 (clamped) |
 | `strokeWidth` | number | `2` | Border width in diagram px, 0..20 (0 = no border) |
+| `labelPos` | object \| null | `null` | Where the label sits. `{"side":"outside","distance":N}` = N px along the outline from the first corner (it wraps), held clear of the edge, never on it. `{"side":"inside","dx":X,"dy":Y}` = anywhere inside, as an offset from the region's middle (so it travels with the region), held off the border by the same clearance an outside label gets. `null` = in the middle. Anything else becomes `null`; an older `{"side":"inside","distance":N}` is read as the offset to that spot on the outline |
 
 A region is drawn **see-through** while the diagram's grid is shown or while the region layer is being worked on, and
 **solid** (its colour mixed into the background) otherwise — which is also how the SVG export draws it.
@@ -263,6 +271,8 @@ These are the invariants the tool relies on (checked by `validateDesignData` in 
 - **Missing fields get defaults** (tables above). Missing `items` = a table with no columns.
 - `x`, `y`, `width` are snapped to the 10 px grid; `width` has a minimum of 160.
 - A `groupId` that matches no table group becomes `null`; the same for a scenario's `groupId` and the scenario groups. An invalid `labelPos` becomes `null`. `logicalMandatory` is cleaned.
+- `regions[]` is only checked for being drawable: corners snapped, repeated corners dropped, a shape left with fewer than
+  3 corners dropped, colours and strengths repaired. Nothing else looks at it.
 - Scenario `transactionNos` are sorted and de-duplicated; a scenario-group `id` used twice gets a new id for the second group.
 - **Not repaired:** duplicate ids, relationships pointing at missing tables/columns, duplicate names. They are kept in the data and
   cause silent loss or odd behaviour. This is why [§9](#9-validation-checklist) exists.
@@ -329,6 +339,7 @@ Layout never changes the meaning of the schema, but a good layout makes the desi
 | `relationships[]` | `ALTER TABLE … ADD CONSTRAINT … FOREIGN KEY … REFERENCES … ON DELETE … ON UPDATE …` (one per column pair) |
 | descriptions, column groups, table groups, `enumValues`, `logicalErd`, relationship `label`, colours | comments: plain `--` text, `-- @group`, `-- @logical` etc. ([protocol](SQL_COMMENT_PROTOCOL.md)); `enumValues` become an `ENUM` / `CHECK ... IN` |
 | `x`, `y`, `width`, `autoWidth`, `bend`, `labelPos` | **not in SQL** (JSON only) |
+| `regions[]` | **nothing** — regions are drawing, not schema; no SQL export carries them |
 
 ---
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VIEW_OPTIONS, MAX_DIM_STRENGTH, focusDimStrength, normalizeViewOptions } from "./viewOptions";
+import { DEFAULT_VIEW_OPTIONS, MAX_DIM_STRENGTH, MAX_REGION_LABEL_GAP, focusDimStrength, normalizeViewOptions } from "./viewOptions";
 
 describe("view options", () => {
   it("hideGroups defaults to false, is validated and kept", () => {
@@ -49,6 +49,19 @@ describe("focusDimStrength: a focused scenario step always dims", () => {
     expect(focusDimStrength({ dimOnSelect: true, dimStrength: 0 })).toBe(def);
     expect(focusDimStrength({ dimOnSelect: false, dimStrength: 0 })).toBe(def);
     expect(def).toBeGreaterThan(0);
+  });
+});
+
+describe("region label gap setting", () => {
+  it("defaults to a visible gap and stays within range (whole px)", () => {
+    expect(DEFAULT_VIEW_OPTIONS.regionLabelGap).toBe(14);
+    expect(normalizeViewOptions({}).regionLabelGap).toBe(14);
+    expect(normalizeViewOptions({ regionLabelGap: 0 }).regionLabelGap).toBe(0);
+    expect(normalizeViewOptions({ regionLabelGap: 999 }).regionLabelGap).toBe(MAX_REGION_LABEL_GAP);
+    expect(normalizeViewOptions({ regionLabelGap: -4 }).regionLabelGap).toBe(0);
+    expect(normalizeViewOptions({ regionLabelGap: 7.6 }).regionLabelGap).toBe(8);
+    // Options saved before the setting existed still load.
+    expect(normalizeViewOptions({ viewMode: "logical" }).regionLabelGap).toBe(14);
   });
 });
 

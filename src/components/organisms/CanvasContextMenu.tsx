@@ -2,6 +2,7 @@
 import { findColumn, findGroup } from "@/domain/model";
 import { useEditor, useReadOnly, type CanvasMenuTarget } from "@/store/editorStore";
 import { Button } from "../atoms/Button";
+import { Checkbox } from "../atoms/Checkbox";
 import { SelectInput } from "../atoms/SelectInput";
 import { TextArea } from "../atoms/TextArea";
 import { TextInput } from "../atoms/TextInput";
@@ -138,11 +139,18 @@ export function CanvasContextMenu() {
               </Field>
               <Field label="Description">
                 <TextArea rows={2} value={region.description} onChange={(e) => st.updateRegion(region.id, { description: e.target.value })} />
+                <div className="mt-1.5">
+                  <Checkbox
+                    label="Show it on the diagram"
+                    checked={region.showDescription}
+                    onChange={(e) => st.updateRegion(region.id, { showDescription: e.target.checked })}
+                  />
+                </div>
               </Field>
               <Field label="Colour">
                 <ColorPicker value={region.color} onChange={(color) => st.updateRegion(region.id, { color })} />
               </Field>
-              <div className="flex border-t border-slate-200 pt-2">
+              <div className="flex gap-1 border-t border-slate-200 pt-2">
                 <Button
                   variant="danger" size="sm" className="ml-auto"
                   onClick={confirmed(`Delete the region${region.label ? ` “${region.label}”` : ""}? The tables inside it are not touched.`, () => st.deleteRegion(region.id))}

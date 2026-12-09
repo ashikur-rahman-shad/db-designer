@@ -19,9 +19,9 @@ describe("regions in JSON", () => {
   it("round-trips a region and drops ones that are not a shape", () => {
     const t = newTable({ name: "a", items: [newColumn({ name: "id" })] });
     const region = {
-      id: "r1", label: "Billing", description: "invoices & co", color: "#10b981",
+      id: "r1", label: "Billing", description: "invoices & co", showDescription: true, color: "#10b981",
       points: [{ x: 0, y: 0 }, { x: 160, y: 0 }, { x: 160, y: 160 }, { x: 0, y: 160 }],
-      fillOpacity: 0.2, strokeOpacity: 0.8, strokeWidth: 3,
+      fillOpacity: 0.2, strokeOpacity: 0.8, strokeWidth: 3, labelPos: null,
     };
     const data: DesignData = { tableGroups: [], tables: [t], relationships: [], regions: [region], scenarios: [], scenarioGroups: [] };
     const text = exportJson({ name: "x", shortDescription: "", longDescription: "" }, data);

@@ -6,7 +6,8 @@
  * to the first), which is why nothing here ever stores a repeated closing point.
  */
 import { snapPos } from "./grid";
-import type { Point, Region } from "./types";
+import { textWidth } from "./textMetrics";
+import type { Point, Region, RegionLabelPlacement } from "./types";
 
 /** Fewer corners than this is not a shape; a region is never stored with fewer. */
 export const MIN_REGION_POINTS = 3;
@@ -220,6 +221,229 @@ export function regionPaint(region: Region, { mode = "solid", paper = "var(--pap
     return blendHex(region.color, pct, paper) ?? `color-mix(in srgb, ${region.color} ${pct}%, ${paper})`;
   };
   return { fill: solid(region.fillOpacity), stroke: solid(region.strokeOpacity) };
+}
+
+/** Length of the whole closed outline. */
+export function perimeter(points: Point[]): number {
+  if (points.length < 2) return 0;
+  return points.reduce((sum, p, i) => sum + distance(p, points[(i + 1) % points.length]), 0);
+}
+
+/**
+ * The point `dist` px along the closed outline from the first corner, with the unit normal of the edge it lands on,
+ * pointing **out of** the shape. `dist` wraps, so a placement survives the outline growing or shrinking.
+ */
+export function boundaryPoint(points: Point[], dist: number): { at: Point; normal: Point } | null {
+  const total = perimeter(points);
+  if (points.length < 2 || total === 0) return null;
+  let d = ((dist % total) + total) % total;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const len = distance(a, b);
+    if (len === 0) continue;
+    if (d <= len) {
+      const t = d / len;
+      const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      // One of the two normals of the edge; the one that points inward is flipped, so "outside" always means outside.
+      // (`+ 0` turns a -0 component, which an axis-aligned edge produces, into plain 0.)
+      let normal = { x: (b.y - a.y) / len + 0, y: -(b.x - a.x) / len + 0 };
+      const step = Math.min(1, len / 4);
+      if (pointInPolygon({ x: at.x + normal.x * step, y: at.y + normal.y * step }, points)) normal = { x: -normal.x + 0, y: -normal.y + 0 };
+      return { at, normal };
+    }
+    d -= len;
+  }
+  return { at: { ...points[0] }, normal: { x: 0, y: -1 } };
+}
+
+/** The spot `dist` px along the closed outline, as a distance from the first corner (for an outside placement). */
+export function boundaryDistanceOf(points: Point[], p: Point): number {
+  let best = { distance: 0, gap: Infinity };
+  let cum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const at = closestOnSegment(a, b, p);
+    const gap = distance(at, p);
+    if (gap < best.gap) best = { distance: cum + distance(a, at), gap };
+    cum += distance(a, b);
+  }
+  return Math.round(best.distance);
+}
+
+/**
+ * Where a label dropped at `p` belongs. Inside the region, `p` itself is the answer (kept as an offset from the
+ * region's middle, so it travels with the region); outside it, the nearest spot along the outline, where the label is
+ * held clear of the edge. Dragging a label in and out of a region therefore moves it between the two behaviours.
+ */
+export function regionLabelPlacementAt(points: Point[], p: Point): RegionLabelPlacement | null {
+  if (points.length < 2) return null;
+  if (pointInPolygon(p, points)) {
+    const c = polygonCentroid(points);
+    return { side: "inside", dx: Math.round(p.x - c.x), dy: Math.round(p.y - c.y) };
+  }
+  return { side: "outside", distance: boundaryDistanceOf(points, p) };
+}
+
+/** An upright box of `w` × `h`: how far its outline reaches from its centre in direction `n` (a unit vector). */
+const boxReach = (w: number, h: number, n: Point) => (w / 2) * Math.abs(n.x) + (h / 2) * Math.abs(n.y);
+
+/** Does the segment a→b touch the upright box x1..x2 / y1..y2? (Liang–Barsky; a segment inside the box counts.) */
+function segmentHitsBox(a: Point, b: Point, x1: number, y1: number, x2: number, y2: number): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const p = [-dx, dx, -dy, dy];
+  const q = [a.x - x1, x2 - a.x, a.y - y1, y2 - a.y];
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < 4; i++) {
+    if (p[i] === 0) {
+      if (q[i] < 0) return false; // parallel to this side and outside it
+      continue;
+    }
+    const r = q[i] / p[i];
+    if (p[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return true;
+}
+
+/** True when the outline runs through the upright `w` × `h` box centred at `c` — i.e. the box is not wholly on one side. */
+export function boxCrossesOutline(points: Point[], c: Point, w: number, h: number): boolean {
+  const x1 = c.x - w / 2, x2 = c.x + w / 2, y1 = c.y - h / 2, y2 = c.y + h / 2;
+  return points.some((a, i) => segmentHitsBox(a, points[(i + 1) % points.length], x1, y1, x2, y2));
+}
+
+/** Where a region's label ended up: `side` is null when it is simply in the middle of the region. */
+export interface RegionLabelSpot {
+  at: Point;
+  side: RegionLabelPlacement["side"] | null;
+}
+
+/** The unit normal of edge `i` pointing **into** the shape, or null for a zero-length edge. */
+function edgeNormalInward(points: Point[], i: number): Point | null {
+  const a = points[i], b = points[(i + 1) % points.length];
+  const len = distance(a, b);
+  if (len === 0) return null;
+  let n = { x: (b.y - a.y) / len + 0, y: -(b.x - a.x) / len + 0 };
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const step = Math.min(1, len / 4);
+  if (!pointInPolygon({ x: mid.x + n.x * step, y: mid.y + n.y * step }, points)) n = { x: -n.x + 0, y: -n.y + 0 };
+  return n;
+}
+
+/**
+ * `desired`, moved just far enough into the shape that the block keeps `gap` px of air from every edge it is near —
+ * the same clearance an outside label gets, so a label inside a region never touches its border either. An edge the
+ * block has come too close to pushes it straight back along that edge's normal, by exactly what is missing; a few
+ * passes settle the corners, where two edges push at once.
+ */
+function holdInside(points: Point[], desired: Point, box: { width: number; height: number }, gap: number): Point {
+  const { width: w, height: h } = box;
+  const halfW = w / 2 + gap, halfH = h / 2 + gap;
+  let at = desired;
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      // Only edges the block has actually reached: an edge across the shape may share a line with it and mean nothing.
+      if (!segmentHitsBox(a, b, at.x - halfW, at.y - halfH, at.x + halfW, at.y + halfH)) continue;
+      const n = edgeNormalInward(points, i);
+      if (!n) continue;
+      const need = boxReach(w, h, n) + gap;
+      const d = (at.x - a.x) * n.x + (at.y - a.y) * n.y; // how far inside this edge the block's centre is
+      if (d < need - 0.01) {
+        at = { x: at.x + n.x * (need - d), y: at.y + n.y * (need - d) };
+        moved = true;
+      }
+    }
+    if (!moved) return at;
+  }
+  // The region cannot hold the block with its clearance at all: its middle is the most "inside" spot there is.
+  return boxCrossesOutline(points, at, w + gap * 2 - 1, h + gap * 2 - 1) ? polygonCentroid(points) : at;
+}
+
+/**
+ * Where a region's label block is drawn:
+ *  - no placement of its own → the middle of the region;
+ *  - **inside** → wherever it was put (an offset from that middle), held off the edges by the same clearance an
+ *    outside label gets: anywhere in the region, but never touching its border;
+ *  - **outside** → clear of the outline at its spot, **the whole block**, with `gap` px of air between the two.
+ *
+ * How far "clear" is depends on the angle of the edge: a wide label beside a steep edge has to move much further than
+ * beside a flat one, or it would straddle the border. That is `boxReach`, the box's own extent in the direction it is
+ * pushed. A corner just past the label can still cut into the block, so it is then pushed on a little at a time until
+ * the outline runs clear of it.
+ */
+export function placeRegionLabel(
+  points: Point[],
+  placement: RegionLabelPlacement | null,
+  box: { width: number; height: number },
+  gap = 0,
+): RegionLabelSpot {
+  const middle = polygonCentroid(points);
+  if (!placement) return { at: middle, side: null };
+  if (placement.side === "inside") {
+    return { at: holdInside(points, { x: middle.x + placement.dx, y: middle.y + placement.dy }, box, gap), side: "inside" };
+  }
+  const b = boundaryPoint(points, placement.distance);
+  if (!b) return { at: middle, side: null };
+  const reach = boxReach(box.width, box.height, b.normal) + gap;
+  const base = { x: b.at.x + b.normal.x * reach, y: b.at.y + b.normal.y * reach };
+  const step = Math.max(4, Math.min(box.width, box.height) / 2);
+  let at = base;
+  for (let i = 0; i < 12; i++) {
+    // A hair smaller, so the block merely *touching* the outline — which is exactly what `reach` arranges — does not
+    // count as crossing it and send the label off on another step.
+    if (!boxCrossesOutline(points, at, box.width - 1, box.height - 1)) return { at, side: "outside" };
+    at = { x: at.x + b.normal.x * step, y: at.y + b.normal.y * step };
+  }
+  return { at: base, side: "outside" };
+}
+
+/** A region's label block: the biggest text on the canvas, with its description in smaller type under it. */
+export const REGION_LABEL_SIZE = 28;
+export const REGION_DESC_SIZE = 15;
+export const REGION_DESC_LINE = 19;
+/** At most this many lines of the description are drawn. */
+const DESC_LINES = 3;
+/**
+ * Air around the text inside its block, so the gap to the outline is measured from the block, not from the glyphs.
+ * A boxed label (one showing its description) gets more, because the box is drawn and has to breathe.
+ */
+const BLOCK_PAD = { x: 4, y: 3 };
+const BOX_PAD = { x: 14, y: 10 };
+
+/** The whole label of a region, laid out: what to draw, how big it is, and where it goes. */
+export interface RegionLabelLayout extends RegionLabelSpot {
+  /** The description lines drawn under the label (none unless the region shows its description). */
+  desc: string[];
+  /** Draw the block as a box: a region showing its description does, a bare label does not. */
+  boxed: boolean;
+  /** Height of the label's own line; 0 when the region has no label. */
+  labelH: number;
+  /** The block, text plus its padding. */
+  width: number;
+  height: number;
+}
+
+/**
+ * The region's label, laid out the one way: the canvas, the SVG export and the properties panel all read it from
+ * here, so what is drawn, what is exported and what the panel says can never drift apart.
+ *
+ * Returns null when there is nothing to draw.
+ */
+export function regionLabelLayout(region: Region, { gap }: { gap: number }): RegionLabelLayout | null {
+  const desc = region.showDescription && region.description ? region.description.split("\n").filter(Boolean).slice(0, DESC_LINES) : [];
+  const boxed = desc.length > 0;
+  if (!region.label && !boxed) return null;
+  const pad = boxed ? BOX_PAD : BLOCK_PAD;
+  const labelH = region.label ? REGION_LABEL_SIZE : 0;
+  const height = labelH + desc.length * REGION_DESC_LINE + pad.y * 2;
+  const width = Math.max(
+    region.label ? textWidth(region.label, REGION_LABEL_SIZE, { bold: true }) : 0,
+    ...desc.map((l) => textWidth(l, REGION_DESC_SIZE)),
+  ) + pad.x * 2;
+  // The border sits astride the outline, so half of it eats into the gap.
+  const spot = placeRegionLabel(region.points, region.labelPos, { width, height }, gap + region.strokeWidth / 2);
+  return { ...spot, desc, boxed, labelH, width, height };
 }
 
 /** Regions whose shape contains `p`, topmost (last painted) first. */

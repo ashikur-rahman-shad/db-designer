@@ -141,12 +141,30 @@ export interface ScenarioGroup {
  * `color` is the one colour of the shape: the body and the border are both drawn in it, each with its own translucency
  * (`fillOpacity` / `strokeOpacity`), so the diagram underneath stays readable through the region.
  */
+/**
+ * Where a region's label sits when it is not in the middle. The two sides work differently, because they are asked
+ * for different things:
+ *  - **outside**: the label belongs to the outline — it is placed `distance` px along it from the first corner (in
+ *    corner order, wrapping at the end) and held clear of the edge, never drawn across it;
+ *  - **inside**: the region is the label's own space, so it may sit anywhere in it. The spot is an offset from the
+ *    region's middle, which is what makes it travel with the region when that is moved or reshaped.
+ */
+export type RegionLabelPlacement =
+  | { side: "outside"; distance: number }
+  | { side: "inside"; dx: number; dy: number };
+
 export interface Region {
   id: string;
-  /** Short title drawn in the middle of the region ("" = none). */
+  /** Short title drawn on the region ("" = none). */
   label: string;
-  /** Free text about the region; drawn under the label when the "Show descriptions" setting is on ("" = none). */
+  /** Free text about the region ("" = none); drawn under the label only when `showDescription` is on. */
   description: string;
+  /**
+   * Show the description on the diagram, under the label. The two then sit together in a **box**, so the sentence has
+   * something to stand on; with it off the label floats on its own, unboxed. A region's own choice — the diagram-wide
+   * "Show descriptions" setting is about tables and columns.
+   */
+  showDescription: boolean;
   /**
    * The corners, in drawing order (world coordinates, snapped to the grid). The polygon is always closed:
    * the last corner connects back to the first one, so the shape never has to be closed by hand. Never fewer than 3.
@@ -160,6 +178,11 @@ export interface Region {
   strokeOpacity: number;
   /** Border width in world px (0 = no border). */
   strokeWidth: number;
+  /**
+   * Manual label position: dragged along the region's outline, inside it or outside it (see `RegionLabelPlacement`).
+   * null = automatic, which is the middle of the region.
+   */
+  labelPos: RegionLabelPlacement | null;
 }
 
 export interface LabelPlacement {
@@ -256,6 +279,11 @@ export interface DesignSettings {
   animations: boolean;
   /** Table view: left indent (px) of a column group's content, per nesting level. */
   groupIndent: number;
+  /**
+   * How far a region's label is held clear of the region's outline (px), on top of the border's own width. It is never
+   * drawn on the outline, so this is the breathing space between the two.
+   */
+  regionLabelGap: number;
 }
 
 export interface DesignData {

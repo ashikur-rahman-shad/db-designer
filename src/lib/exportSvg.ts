@@ -6,7 +6,7 @@
 import { DEFAULT_SETTINGS } from "@/domain/factory";
 import { HEADER_H, HEADER_LINE_H, LINE_H, type LayoutRow, type TableLayout } from "@/domain/layout";
 import { allColumns, allGroups, findColumn, isUniqueColumn } from "@/domain/model";
-import { polygonCentroid, regionBbox, regionPaint, regionPath } from "@/domain/region";
+import { REGION_DESC_LINE, REGION_DESC_SIZE, REGION_LABEL_SIZE, regionBbox, regionLabelLayout, regionPaint, regionPath } from "@/domain/region";
 import { labelShape, labelSize, roundedPath, routeRelationship, tableBoxes, type Route, type Side } from "@/domain/routing";
 import { textWidth } from "@/domain/textMetrics";
 import type { DesignData, DesignSettings, Point, Region, TableModel } from "@/domain/types";
@@ -137,16 +137,24 @@ function tableSvg(table: TableModel, layout: TableLayout): string {
  * function the canvas uses for a finished region — solid, mixed into the paper — so the file shows exactly what the
  * canvas shows, with no opacity for an importer to honour.
  */
-function regionSvg(region: Region, showDescriptions: boolean): string {
+function regionSvg(region: Region, settings: DesignSettings): string {
   const d = regionPath(region.points);
   if (!d) return "";
   const { fill: body, stroke: border } = regionPaint(region, { paper: "#ffffff" });
   let out = `<path d="${d}" fill="${body}"${region.strokeWidth > 0 ? ` stroke="${border}" stroke-width="${n(region.strokeWidth)}" stroke-linejoin="round"` : ""}/>`;
-  const c = polygonCentroid(region.points);
-  const desc = showDescriptions && region.description ? region.description.split("\n").filter(Boolean).slice(0, 3) : [];
-  const top = c.y - (desc.length * 13) / 2;
-  if (region.label) out += text(region.label, c.x, top, { size: 15, bold: true, anchor: "middle", fill: mix(region.color, 85, "#0f172a") });
-  desc.forEach((line, i) => { out += text(line, c.x, top + 16 + i * 13, { size: 11, anchor: "middle", fill: "#64748b" }); });
+  // The one layout the canvas uses, so the file shows exactly what the screen shows.
+  const block = regionLabelLayout(region, { gap: settings.regionLabelGap });
+  if (!block) return out;
+  const { at: c, desc, boxed, labelH, width, height } = block;
+  if (boxed) {
+    out += `<rect x="${n(c.x - width / 2)}" y="${n(c.y - height / 2)}" width="${n(width)}" height="${n(height)}" rx="8" `
+      + `fill="${mix(region.color, 10)}" stroke="${mix(region.color, 55)}" stroke-width="1.5"/>`;
+  }
+  const top = c.y - height / 2 + (height - labelH - desc.length * REGION_DESC_LINE) / 2;
+  if (region.label) out += text(region.label, c.x, top + labelH / 2, { size: REGION_LABEL_SIZE, bold: true, anchor: "middle", fill: mix(region.color, 85, "#0f172a") });
+  desc.forEach((line, i) => {
+    out += text(line, c.x, top + labelH + REGION_DESC_LINE / 2 + i * REGION_DESC_LINE, { size: REGION_DESC_SIZE, anchor: "middle", fill: "#64748b" });
+  });
   return out;
 }
 
@@ -186,7 +194,7 @@ export function buildSvg(data: DesignData, settings: DesignSettings = DEFAULT_SE
 
   const W = Math.ceil(x2 - x1 + pad * 2), H = Math.ceil(y2 - y1 + pad * 2);
   const tables = data.tables.map((t) => tableSvg(t, boxes.get(t.id)!.layout)).join("");
-  const regionSvgs = regions.map((r) => regionSvg(r, settings.showDescriptions)).join("");
+  const regionSvgs = regions.map((r) => regionSvg(r, settings)).join("");
   // The three layers of the canvas, in order: the regions, then the lines (tables hide the parts that run behind
   // them) and the tables, then the line labels on top.
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/><g transform="translate(${n(pad - x1)} ${n(pad - y1)})">${regionSvgs}${lineSvg}${tables}${labelSvg}</g></svg>\n`;

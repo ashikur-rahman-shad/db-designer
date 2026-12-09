@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { newRegion, normalizeRegions } from "./factory";
 import {
-  MIN_REGION_POINTS, canvasPaintMode, cleanPoints, closestOnSegment, edgeMidpoints, nearestEdge, openPath, pointInPolygon,
-  polygonArea, polygonCentroid, regionBbox, regionPaint, regionPath, regionsAt, rgba, translatePoints,
+  MIN_REGION_POINTS, boundaryPoint, boxCrossesOutline, canvasPaintMode, cleanPoints, closestOnSegment, distance, edgeMidpoints,
+  nearestEdge, openPath, perimeter, placeRegionLabel, pointInPolygon, polygonArea, polygonCentroid, regionBbox, regionLabelLayout,
+  regionLabelPlacementAt, regionPaint, regionPath, regionsAt, rgba, translatePoints,
 } from "./region";
 import type { Point } from "./types";
 
@@ -123,13 +124,136 @@ describe("region geometry", () => {
   });
 });
 
+describe("a region's label along its outline", () => {
+  it("measures the whole closed outline", () => {
+    expect(perimeter(square)).toBe(400);
+    expect(perimeter(ell)).toBe(400); // the L cuts a corner out, but the outline is as long as the square's
+    expect(perimeter([{ x: 0, y: 0 }])).toBe(0);
+  });
+
+  it("walks the outline from the first corner, with the normal pointing out of the shape", () => {
+    // Half way along the top edge: the outside is up (negative y in screen coordinates).
+    expect(boundaryPoint(square, 50)).toEqual({ at: { x: 50, y: 0 }, normal: { x: 0, y: -1 } });
+    // Down the right edge: the outside is to the right.
+    expect(boundaryPoint(square, 150)).toEqual({ at: { x: 100, y: 50 }, normal: { x: 1, y: 0 } });
+    // Back along the bottom, then up the left edge.
+    expect(boundaryPoint(square, 250)).toEqual({ at: { x: 50, y: 100 }, normal: { x: 0, y: 1 } });
+    expect(boundaryPoint(square, 350)).toEqual({ at: { x: 0, y: 50 }, normal: { x: -1, y: 0 } });
+    // The normal of the L's inner corner still points away from the shape.
+    const inner = boundaryPoint(ell, 100 + 40 + 30)!;
+    expect(pointInPolygon({ x: inner.at.x + inner.normal.x * 5, y: inner.at.y + inner.normal.y * 5 }, ell)).toBe(false);
+    expect(boundaryPoint([{ x: 1, y: 1 }], 5)).toBeNull();
+  });
+
+  it("wraps, so a placement survives the outline changing", () => {
+    expect(boundaryPoint(square, 450)).toEqual(boundaryPoint(square, 50));
+    expect(boundaryPoint(square, -50)).toEqual(boundaryPoint(square, 350));
+  });
+
+  it("a label dropped outside goes to the nearest spot of the outline", () => {
+    // Just above the top edge: a quarter of the way round the outline.
+    expect(regionLabelPlacementAt(square, { x: 50, y: -12 })).toEqual({ side: "outside", distance: 50 });
+    // Far away still lands on the outline: nothing is ever left floating off the shape.
+    expect(regionLabelPlacementAt(square, { x: 900, y: 50 })).toEqual({ side: "outside", distance: 150 });
+    expect(regionLabelPlacementAt([{ x: 0, y: 0 }], { x: 1, y: 1 })).toBeNull();
+  });
+
+  it("a label dropped inside stays exactly there, as an offset from the region's middle", () => {
+    // The middle of this square is (50, 50), so a drop at (80, 20) is +30 / -30 from it.
+    expect(regionLabelPlacementAt(square, { x: 80, y: 20 })).toEqual({ side: "inside", dx: 30, dy: -30 });
+    expect(regionLabelPlacementAt(square, { x: 50, y: 50 })).toEqual({ side: "inside", dx: 0, dy: 0 });
+    // Anywhere means anywhere: right up against the edge is allowed inside.
+    expect(regionLabelPlacementAt(square, { x: 2, y: 50 })).toEqual({ side: "inside", dx: -48, dy: 0 });
+  });
+
+  it("an inside label travels with its region", () => {
+    const box = { width: 40, height: 20 };
+    const placement = regionLabelPlacementAt(square, { x: 80, y: 20 })!;
+    expect(placeRegionLabel(square, placement, box).at).toEqual({ x: 80, y: 20 });
+    // The same region 200px to the right: the label goes with it, no re-placing needed.
+    const moved = translatePoints(square, 200, 0);
+    expect(placeRegionLabel(moved, placement, box).at).toEqual({ x: 280, y: 20 });
+  });
+
+  it("holds an outside label clear of the outline", () => {
+    const box = { width: 40, height: 20 };
+    // No placement: the middle of the shape.
+    expect(placeRegionLabel(square, null, box).at).toEqual({ x: 50, y: 50 });
+    // Flat edge: half the block's height is enough to clear it.
+    expect(placeRegionLabel(square, { side: "outside", distance: 50 }, box).at).toEqual({ x: 50, y: -10 });
+    expect(pointInPolygon(placeRegionLabel(square, { side: "outside", distance: 150 }, box).at, square)).toBe(false);
+  });
+
+  it("an inside label keeps the same clearance from the edge as an outside one", () => {
+    const box = { width: 40, height: 20 }, gap = 14;
+    // Dropped right on the top edge: pushed back in until the block clears it, by exactly what it clears it by outside.
+    const inn = placeRegionLabel(square, { side: "inside", dx: 0, dy: -50 }, box, gap).at;
+    const out = placeRegionLabel(square, { side: "outside", distance: 50 }, box, gap).at;
+    expect(inn).toEqual({ x: 50, y: 24 });
+    expect(out).toEqual({ x: 50, y: -24 });
+    expect(inn.y).toBe(-out.y); // mirror images about the edge
+    // The block never touches the border, with its gap to spare.
+    expect(boxCrossesOutline(square, inn, box.width + gap * 2 - 1, box.height + gap * 2 - 1)).toBe(false);
+  });
+
+  it("an inside label is pushed off every edge it comes near, corners included", () => {
+    const box = { width: 40, height: 20 }, gap = 6;
+    // Dropped into the top-left corner: both edges push, and it settles clear of both.
+    const at = placeRegionLabel(square, { side: "inside", dx: -60, dy: -60 }, box, gap).at;
+    expect(at).toEqual({ x: 26, y: 16 });
+    expect(boxCrossesOutline(square, at, box.width + gap * 2 - 1, box.height + gap * 2 - 1)).toBe(false);
+  });
+
+  it("an inside label away from the edges is left exactly where it was put", () => {
+    const box = { width: 20, height: 10 };
+    expect(placeRegionLabel(square, { side: "inside", dx: 10, dy: -5 }, box, 6).at).toEqual({ x: 60, y: 45 });
+  });
+
+  it("a region too small to hold its label with clearance centres it", () => {
+    const tiny: Point[] = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }];
+    expect(placeRegionLabel(tiny, { side: "inside", dx: 15, dy: 15 }, { width: 300, height: 26 }, 14).at)
+      .toEqual(polygonCentroid(tiny));
+  });
+
+  it("clears an upright edge by the block's WIDTH, not its height", () => {
+    const box = { width: 120, height: 20 };
+    // Half way down the right-hand edge: a wide label has to move out by half its width, or it would lie across it.
+    expect(placeRegionLabel(square, { side: "outside", distance: 150 }, box).at).toEqual({ x: 160, y: 50 });
+  });
+
+  it("a wide label on a slanted edge ends up wholly on one side of it", () => {
+    // The bug this covers: offsetting by half the height alone leaves a wide label straddling a diagonal border.
+    const diagonal: Point[] = [{ x: 0, y: 0 }, { x: 400, y: 400 }, { x: 0, y: 400 }];
+    const box = { width: 220, height: 26 };
+    const at = placeRegionLabel(diagonal, { side: "outside", distance: 280 }, box).at;
+    // Wholly on one side: the block (bar a hair, since it is placed exactly tangent) is clear of the outline.
+    expect(boxCrossesOutline(diagonal, at, box.width - 1, box.height - 1)).toBe(false);
+    expect(pointInPolygon(at, diagonal)).toBe(false);
+  });
+
+  it("the gap is extra air between the block and the outline", () => {
+    const box = { width: 40, height: 20 };
+    const tight = placeRegionLabel(square, { side: "outside", distance: 50 }, box, 0).at;
+    const airy = placeRegionLabel(square, { side: "outside", distance: 50 }, box, 14).at;
+    expect(tight).toEqual({ x: 50, y: -10 });
+    expect(airy).toEqual({ x: 50, y: -24 });
+    // The same gap holds an inside label off the edge: dropped at the very top, it stops 24px below it.
+    expect(placeRegionLabel(square, { side: "inside", dx: 0, dy: -40 }, box, 14).at).toEqual({ x: 50, y: 24 });
+  });
+
+  it("a shape with no outline falls back to the middle", () => {
+    expect(placeRegionLabel([{ x: 5, y: 5 }, { x: 5, y: 5 }], { side: "outside", distance: 10 }, { width: 40, height: 20 }))
+      .toEqual({ at: { x: 5, y: 5 }, side: null });
+  });
+});
+
 describe("normalizeRegions", () => {
   it("keeps a well-formed region, snapped, with its colours", () => {
     const [r] = normalizeRegions([{ id: "r1", label: "Billing", description: "d", points: [{ x: 2, y: 3 }, { x: 121, y: 0 }, { x: 118, y: 117 }], color: "#10B981", fillOpacity: 0.3, strokeOpacity: 0.9, strokeWidth: 3 }]);
     expect(r).toEqual({
       id: "r1", label: "Billing", description: "d", color: "#10B981",
       points: [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 120 }],
-      fillOpacity: 0.3, strokeOpacity: 0.9, strokeWidth: 3,
+      fillOpacity: 0.3, strokeOpacity: 0.9, strokeWidth: 3, labelPos: null, showDescription: false,
     });
   });
 
@@ -158,3 +282,44 @@ describe("normalizeRegions", () => {
     expect(normalizeRegions([{ points: square }])[0].points.length).toBeGreaterThanOrEqual(MIN_REGION_POINTS);
   });
 });
+
+describe("regionLabelLayout: one layout for the canvas, the export and the panel", () => {
+  const region = newRegion({ label: "Billing", description: "invoices\nand credit notes", showDescription: true, points: square, strokeWidth: 2 });
+
+  it("measures the block from the text and reports where it ended up", () => {
+    const mid = regionLabelLayout(region, { gap: 14 })!;
+    expect(mid.desc).toEqual(["invoices", "and credit notes"]);
+    expect(mid.labelH).toBeGreaterThan(0);
+    expect(mid.width).toBeGreaterThan(0);
+    // No placement of its own: the middle of the region, and the panel is told so.
+    expect(mid.side).toBeNull();
+    expect(mid.at).toEqual({ x: 50, y: 50 });
+  });
+
+  it("a region showing its description gets a box; a bare label does not", () => {
+    const boxed = regionLabelLayout(region, { gap: 14 })!;
+    const bare = regionLabelLayout({ ...region, showDescription: false }, { gap: 14 })!;
+    expect(boxed.boxed).toBe(true);
+    expect(bare.boxed).toBe(false);
+    expect(bare.desc).toEqual([]);
+    // The box has room to breathe around the same label, so it is the wider of the two.
+    expect(boxed.width).toBeGreaterThan(bare.width);
+    expect(boxed.height).toBeGreaterThan(bare.height);
+  });
+
+  it("shows a description only when the region asks for it, and nothing at all when there is nothing to show", () => {
+    expect(regionLabelLayout({ ...region, showDescription: false }, { gap: 14 })!.desc).toEqual([]);
+    expect(regionLabelLayout(newRegion({ points: square }), { gap: 14 })).toBeNull();
+    // A description that is not shown is not a reason to draw anything.
+    expect(regionLabelLayout(newRegion({ points: square, description: "d" }), { gap: 14 })).toBeNull();
+    expect(regionLabelLayout(newRegion({ points: square, description: "d", showDescription: true }), { gap: 14 })!.boxed).toBe(true);
+  });
+
+  it("reports which side the label is on", () => {
+    const onEdge = newRegion({ label: "Billing", points: square, labelPos: { side: "outside", distance: 50 } });
+    expect(regionLabelLayout(onEdge, { gap: 14 })!.side).toBe("outside");
+    const inside = newRegion({ label: "Billing", points: square, labelPos: { side: "inside", dx: 10, dy: 10 } });
+    expect(regionLabelLayout(inside, { gap: 14 })!.side).toBe("inside");
+  });
+});
+

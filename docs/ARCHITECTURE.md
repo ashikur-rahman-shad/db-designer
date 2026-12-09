@@ -41,7 +41,15 @@ molecules are prop-driven; organisms/templates may use the store.
 - `regions[]` – `{ id, label, description, points[], color, fillOpacity, strokeOpacity, strokeWidth }`: the **background-region
   layer**, irregular polygons drawn behind the tables to mark areas of the diagram. `points` are the corners in drawing order
   (world coordinates, grid-snapped); the polygon closes itself, so the first corner is never repeated — `domain/region.ts` holds
-  all of the geometry (bbox, area, centroid, point-in-polygon, edge midpoints / nearest edge for adding corners, `cleanPoints`)
+  all of the geometry (bbox, area, centroid, point-in-polygon, edge midpoints / nearest edge for adding corners, `cleanPoints`, and the label's
+  placement along the outline: `perimeter`, `boundaryPoint` with an outward normal, `regionLabelPlacementAt` (the pointer inside the region gives a free
+  offset from its middle, outside it the nearest spot on the outline), and `placeRegionLabel`. Both sides need the
+  same clearance — the label box's extent along the edge's normal (`boxReach`) plus the gap, not half its height, or a wide
+  label straddles a slanted border — but reach it differently: an outside label is placed at it and nudged past a nearby corner
+  with `boxCrossesOutline`, while an inside one is dropped freely and then pushed back off each edge it has come too close to
+  (`holdInside`, a few passes so corners settle), falling back to the region's middle when it cannot fit at all. `regionLabelLayout` wraps all of
+  it into the one layout (lines, box, point, side) that the canvas, the SVG export and the properties panel all read, so they
+  cannot drift apart; the gap between block and outline is the `regionLabelGap` setting)
   and is used by the canvas layer, the properties panel and the SVG export alike. `color` is the single colour of the shape:
   `regionPaint(region, { mode, paper })` turns it into the body and border paint: `"solid"` (the default — the colour mixed
   into `paper`, a hex paper giving a hex result for an SVG file and `var(--paper)` a theme-following `color-mix()`) is the

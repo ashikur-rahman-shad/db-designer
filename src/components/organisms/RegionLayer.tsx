@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { snapPos } from "@/domain/grid";
 import {
-  MIN_REGION_POINTS, canvasPaintMode, cleanPoints, distance, edgeMidpoints, openPath, polygonCentroid, regionPaint, regionPath,
+  MIN_REGION_POINTS, REGION_DESC_LINE, REGION_DESC_SIZE, REGION_LABEL_SIZE, canvasPaintMode, cleanPoints, distance,
+  edgeMidpoints, openPath, regionLabelLayout, regionLabelPlacementAt, regionPaint, regionPath, rgba,
 } from "@/domain/region";
 import type { Point, Region } from "@/domain/types";
 import { useEditor, useReadOnly } from "@/store/editorStore";
@@ -37,11 +38,11 @@ export function RegionLayer({
   const regions = useEditor((s) => s.data.regions);
   const selection = useEditor((s) => s.selection);
   const zoom = useEditor((s) => s.view.zoom);
-  const showDescriptions = useEditor((s) => s.settings.showDescriptions);
+  const labelGap = useEditor((s) => s.settings.regionLabelGap);
   const showGrid = useEditor((s) => s.settings.showGrid);
   // Read-only (View / Simulate / an old version): regions can be selected, not drawn, moved or reshaped.
   const readOnly = useReadOnly();
-  const { select, addRegion, setRegionPoints, insertRegionPoint, deleteRegionPoint, deleteRegion, openCanvasMenu } = useEditor.getState();
+  const { select, addRegion, updateRegion, setRegionPoints, insertRegionPoint, deleteRegionPoint, deleteRegion, openCanvasMenu } = useEditor.getState();
 
   /** The shape being outlined: the corners placed so far, plus where the pointer is now (the rubber-band corner). */
   const [draft, setDraft] = useState<Point[]>([]);
@@ -191,24 +192,52 @@ export function RegionLayer({
     window.addEventListener("pointerup", up);
   };
 
+  /**
+   * Press on a label and drag: inside the region it follows the pointer freely, and once the pointer leaves the region
+   * it slides along the outline, held clear of the edge. Window listeners, as for a region drag.
+   */
+  const startLabelDrag = (e: React.PointerEvent, region: Region) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    select({ type: "region", id: region.id });
+    if (!editable) return;
+    startDrag((world) => {
+      const placement = regionLabelPlacementAt(useEditor.getState().data.regions.find((r) => r.id === region.id)?.points ?? [], world);
+      if (placement) updateRegion(region.id, { labelPos: placement });
+    });
+  };
+
   const label = (r: Region) => {
-    if (!r.label && !(showDescriptions && r.description)) return null;
-    const c = polygonCentroid(r.points);
-    const desc = showDescriptions && r.description ? r.description.split("\n").filter(Boolean).slice(0, 3) : [];
-    const top = c.y - (desc.length * 13) / 2;
+    const block = regionLabelLayout(r, { gap: labelGap });
+    if (!block) return null;
+    const { at: c, desc, boxed, labelH, width, height } = block;
+    const top = c.y - height / 2 + (height - labelH - desc.length * REGION_DESC_LINE) / 2;
     return (
-      <g style={{ pointerEvents: "none", userSelect: "none" }}>
+      <g
+        style={{ userSelect: "none", cursor: editable ? "grab" : pickable ? "pointer" : "default" }}
+        onPointerDown={pickable ? (e) => startLabelDrag(e, r) : undefined}
+      >
+        {/* Showing its description, the label sits in a box, so the sentence has something to stand on. The box is
+            also the grab area; a bare label's grab area is the same rectangle, just not drawn. */}
+        <rect
+          x={c.x - width / 2} y={c.y - height / 2} width={width} height={height} rx={8}
+          fill={boxed ? `color-mix(in srgb, ${r.color} 10%, var(--paper))` : "transparent"}
+          stroke={boxed ? rgba(r.color, 0.55) : "none"} strokeWidth={boxed ? 1.5 : 0}
+          style={{ pointerEvents: pickable ? "all" : "none" }}
+        >
+          {pickable && <title>{editable ? "Drag it anywhere in the region, or out of it to sit along the outline" : r.label}</title>}
+        </rect>
         {r.label && (
           <text
-            x={c.x} y={top} textAnchor="middle" dominantBaseline="central"
-            fontSize={15} fontWeight={700}
-            style={{ fill: `color-mix(in srgb, ${r.color} 85%, var(--text))`, letterSpacing: 0.3 }}
+            x={c.x} y={top + labelH / 2} textAnchor="middle" dominantBaseline="central"
+            fontSize={REGION_LABEL_SIZE} fontWeight={700}
+            style={{ fill: `color-mix(in srgb, ${r.color} 85%, var(--text))`, letterSpacing: 0.3, pointerEvents: "none" }}
           >{r.label}</text>
         )}
         {desc.map((line, i) => (
           <text
-            key={i} x={c.x} y={top + 16 + i * 13} textAnchor="middle" dominantBaseline="central"
-            fontSize={11} style={{ fill: "var(--muted)" }}
+            key={i} x={c.x} y={top + labelH + REGION_DESC_LINE / 2 + i * REGION_DESC_LINE} textAnchor="middle" dominantBaseline="central"
+            fontSize={REGION_DESC_SIZE} style={{ fill: "var(--muted)", pointerEvents: "none" }}
           >{line}</text>
         ))}
       </g>
